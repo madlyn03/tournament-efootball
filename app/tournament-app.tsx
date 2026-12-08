@@ -2,10 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { dispatch, login, logout, useTournament } from "@/lib/store";
+import {
+  createTournament,
+  currentTournamentId,
+  dispatch,
+  listTournaments,
+  login,
+  logout,
+  openTournament,
+  useTournament,
+} from "@/lib/store";
+import { groupStandings, validateGroupStage, type GroupStage } from "@/lib/group-stage";
 import {
   computeStandings,
   getTeamMatchHistory,
+  getTeamPendingMatches,
   MAX_LOGO_DATA_URL_LENGTH,
   type Match,
   type Team,
@@ -91,6 +102,28 @@ export default function TournamentApp() {
   const state = useTournament();
   const [isAdmin, setIsAdmin] = useState(false);
   const [tab, setTab] = useState<Tab>("standings");
+  const [tournaments, setTournaments] = useState<{ id: string; name: string }[]>([]);
+  const [selectedTournament, setSelectedTournament] = useState("default");
+  const [listError, setListError] = useState("");
+
+  useEffect(() => {
+    const updateList = () => {
+      setSelectedTournament(currentTournamentId());
+      listTournaments().then((items) => {
+        setTournaments(items);
+        setListError("");
+      }).catch(() => setListError("Không tải được danh sách giải."));
+    };
+    window.addEventListener("tournament-changed", updateList);
+    listTournaments().then((items) => {
+      setSelectedTournament(currentTournamentId());
+      setTournaments(items);
+    }).catch(() => {
+      setSelectedTournament(currentTournamentId());
+      setListError("Không tải được danh sách giải.");
+    });
+    return () => window.removeEventListener("tournament-changed", updateList);
+  }, []);
 
   const tabs: [Tab, string][] = [
     ["standings", "Bảng xếp hạng"],
@@ -124,6 +157,32 @@ export default function TournamentApp() {
           </button>
         </header>
 
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <label htmlFor="tournament-select" className="text-sm text-[#9aa0a6]">Giải đấu:</label>
+          <select
+            id="tournament-select"
+            className={`${input} bg-[#292a2d]`}
+            value={selectedTournament}
+            onChange={(event) => void openTournament(event.target.value)}
+          >
+            {!tournaments.some((tournament) => tournament.id === selectedTournament) && (
+              <option value={selectedTournament}>{state.name}</option>
+            )}
+            {tournaments.map((tournament) => (
+              <option key={tournament.id} value={tournament.id}>{tournament.name}</option>
+            ))}
+          </select>
+          {listError && <span role="alert" className="text-sm text-[#f28b82]">{listError}</span>}
+          {isAdmin && (
+            <button type="button" className={btn} onClick={() => {
+              const name = window.prompt("Tên giải mới (bắt đầu với danh sách đội trống):");
+              if (name !== null) void createTournament(name);
+            }}>
+              Tạo giải mới
+            </button>
+          )}
+        </div>
+
         <nav className="mb-5 flex gap-6 border-b border-[#3c4043]">
           {tabs.map(([id, label]) => (
             <button
@@ -139,9 +198,9 @@ export default function TournamentApp() {
           ))}
         </nav>
 
-        {tab === "standings" && <Standings />}
-        {tab === "fixtures" && <Fixtures isAdmin={isAdmin} />}
-        {tab === "admin" && isAdmin && <AdminPanel />}
+        {tab === "standings" && <Standings key={selectedTournament} />}
+        {tab === "fixtures" && <Fixtures key={selectedTournament} isAdmin={isAdmin} />}
+        {tab === "admin" && isAdmin && <AdminPanel key={selectedTournament} />}
       </div>
     </div>
   );
@@ -166,6 +225,21 @@ function FormDots({ results }: { results: ("W" | "D" | "L")[] }) {
 function Standings() {
   const state = useTournament();
   const standings = computeStandings(state);
+  const tables = state.groupStage
+    ? groupStandings(state.groupStage, state.teams, state.matches.filter((match) => !match.knockoutRound))
+        .map(({ group, standings }) => ({ name: group.name, standings }))
+    : [{ name: "", standings }];
+  const directIds = new Set(
+    state.groupStage ? tables.flatMap((table) => table.standings.slice(0, state.groupStage!.advancePerGroup).map((standing) => standing.team.id)) : [],
+  );
+  const extraIds = new Set(
+    state.groupStage ? tables
+      .map((table) => table.standings[state.groupStage!.advancePerGroup])
+      .filter((standing) => standing !== undefined)
+      .sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf || a.team.name.localeCompare(b.team.name))
+      .slice(0, state.groupStage.extraQualifiers)
+      .map((standing) => standing.team.id) : [],
+  );
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const historyDialogRef = useRef<HTMLDialogElement>(null);
   const selectedTeam = state.teams.find((team) => team.id === selectedTeamId);
@@ -173,6 +247,17 @@ function Standings() {
   const matchHistory = selectedTeam
     ? getTeamMatchHistory(state.matches, selectedTeam.id)
     : [];
+  const pendingMatches = selectedTeam
+    ? getTeamPendingMatches(state.matches, selectedTeam.id)
+    : [];
+  const lastKnockoutRound = Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
+  const lastKnockoutMatches = state.matches.filter((match) => match.knockoutRound === lastKnockoutRound && lastKnockoutRound > 0);
+  const finalMatch = lastKnockoutMatches.length === 1 &&
+    (lastKnockoutRound > 1 || state.knockout?.byes.length === 0)
+    ? lastKnockoutMatches[0] : undefined;
+  const championId = finalMatch && finalMatch.homeScore !== null && finalMatch.awayScore !== null
+    ? finalMatch.homeScore > finalMatch.awayScore ? finalMatch.homeId : finalMatch.awayId
+    : undefined;
 
   useEffect(() => {
     const dialog = historyDialogRef.current;
@@ -183,7 +268,7 @@ function Standings() {
 
   const form = new Map<string, ("W" | "D" | "L")[]>();
   [...state.matches]
-    .filter((m) => m.homeScore !== null && m.awayScore !== null)
+    .filter((m) => !m.knockoutRound && m.homeScore !== null && m.awayScore !== null)
     .sort((a, b) => a.round - b.round)
     .forEach((m) => {
       const h = m.homeScore!;
@@ -199,7 +284,9 @@ function Standings() {
 
   return (
     <>
-    <div className={`${card} overflow-x-auto`}>
+    {tables.map((table) => (
+    <div key={table.name} className={`${card} mb-4 overflow-x-auto`}>
+      {table.name && <h2 className="px-4 pt-4 text-lg">{table.name}</h2>}
       <table className="w-full min-w-[640px] text-sm">
         <thead className="text-xs text-[#9aa0a6]">
           <tr className="border-b border-[#3c4043] text-center">
@@ -215,7 +302,7 @@ function Standings() {
           </tr>
         </thead>
         <tbody>
-          {standings.map((s, i) => (
+          {table.standings.map((s, i) => (
             <tr
               key={s.team.id}
               onClick={(event) => {
@@ -225,7 +312,7 @@ function Standings() {
               className="cursor-pointer border-b border-[#3c4043] text-center last:border-0 hover:bg-white/5"
             >
               <td className="relative py-3 pl-4 text-left">
-                {i < 4 && (
+                {(state.groupStage ? directIds.has(s.team.id) || extraIds.has(s.team.id) : i < 4) && (
                   <span className="absolute left-0 top-2 h-[calc(100%-1rem)] w-1 rounded-r bg-[#8ab4f8]" />
                 )}
                 {i + 1}
@@ -263,9 +350,25 @@ function Standings() {
         </tbody>
       </table>
       <div className="flex items-center gap-2 border-t border-[#3c4043] px-4 py-3 text-xs text-[#9aa0a6]">
-        <span className="h-3 w-1 rounded bg-[#8ab4f8]" /> Top 4
+        <span className="h-3 w-1 rounded bg-[#8ab4f8]" /> {state.groupStage ? "Vị trí đi tiếp (tạm tính cho đến khi chốt)" : "Top 4"}
       </div>
     </div>
+    ))}
+    {state.knockout && (
+      <section className={`${card} mb-4 p-4`}>
+        <h2 className="text-lg">Đội đi tiếp</h2>
+        {championId && <p className="mt-2 font-medium text-[#81c995]">Vô địch: {teamById.get(championId)?.name ?? "Đội không xác định"}</p>}
+        <p className="mt-1 text-xs text-[#9aa0a6]">Theo thứ tự hạt giống từ thành tích vòng bảng.</p>
+        <ol className="mt-2 list-inside list-decimal text-sm">
+          {state.knockout.seeds.map((id) => (
+            <li key={id} className="py-1">
+              {teamById.get(id)?.name ?? "Đội không xác định"}
+              {state.knockout?.byes.includes(id) && <span className="ml-2 text-xs text-[#8ab4f8]">Miễn vòng đầu</span>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    )}
     <dialog
       id="match-history"
       ref={historyDialogRef}
@@ -291,42 +394,59 @@ function Standings() {
               Đóng
             </button>
           </div>
-          <p className="mt-1 text-xs text-[#9aa0a6]">Sắp xếp theo vòng đấu, vòng mới nhất trước.</p>
+          <p className="mt-1 text-xs text-[#9aa0a6]">Trận đã có tỉ số được sắp xếp theo vòng đấu, vòng mới nhất trước.</p>
           {matchHistory.length === 0 ? (
             <p className="mt-4 text-sm text-[#9aa0a6]">Đội này chưa có trận đấu có tỉ số.</p>
           ) : (
-            <ul className="mt-4 grid grid-cols-1 gap-x-8 border-t border-[#3c4043] sm:grid-cols-2">
-              {matchHistory.map((match) => {
-                const homeName = teamById.get(match.homeId)?.name ?? "Đội không xác định";
-                const awayName = teamById.get(match.awayId)?.name ?? "Đội không xác định";
-                return (
-                  <li
-                    key={match.id}
-                    className="grid grid-cols-[minmax(0,1fr)_2.5rem_4.5rem] items-center gap-y-3 border-b border-[#3c4043] py-5 text-sm sm:text-base"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Crest name={homeName} logo={teamById.get(match.homeId)?.logo} size={24} />
-                      <span className="min-w-0 break-words">{homeName}</span>
-                    </div>
-                    <span className="text-center font-medium">{match.homeScore}</span>
-                    <div className="row-span-2 flex h-full flex-col items-center justify-center border-l border-[#3c4043] pl-2 text-center">
-                      <span>KT</span>
-                      <span className="text-xs text-[#9aa0a6]">Vòng {match.round}</span>
-                    </div>
-                    <div className="flex min-w-0 items-center gap-3">
-                      <Crest name={awayName} logo={teamById.get(match.awayId)?.logo} size={24} />
-                      <span className="min-w-0 break-words">{awayName}</span>
-                    </div>
-                    <span className="text-center font-medium">{match.awayScore}</span>
-                  </li>
-                );
-              })}
-            </ul>
+            <TeamMatchList matches={matchHistory} teamById={teamById} />
           )}
+          <section aria-labelledby="pending-matches-title" className="mt-6">
+            <h3 id="pending-matches-title" className="text-base font-medium">Các trận chưa đá</h3>
+            <p className="mt-1 text-xs text-[#9aa0a6]">Sắp xếp theo vòng đấu, vòng gần nhất trước.</p>
+            {pendingMatches.length === 0 ? (
+              <p className="mt-4 text-sm text-[#9aa0a6]">Không có trận nào đang chờ.</p>
+            ) : (
+              <TeamMatchList matches={pendingMatches} teamById={teamById} />
+            )}
+          </section>
         </>
       )}
     </dialog>
     </>
+  );
+}
+
+function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<string, Team> }) {
+  return (
+    <ul className="mt-4 grid grid-cols-1 gap-x-8 border-t border-[#3c4043] sm:grid-cols-2">
+      {matches.map((match) => {
+        const homeName = teamById.get(match.homeId)?.name ?? "Đội không xác định";
+        const awayName = teamById.get(match.awayId)?.name ?? "Đội không xác định";
+        const complete = match.homeScore !== null && match.awayScore !== null;
+        const unplayed = match.homeScore === null && match.awayScore === null;
+        return (
+          <li
+            key={match.id}
+            className="grid grid-cols-[minmax(0,1fr)_2.5rem_4.5rem] items-center gap-y-3 border-b border-[#3c4043] py-5 text-sm sm:text-base"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <Crest name={homeName} logo={teamById.get(match.homeId)?.logo} size={24} />
+              <span className="min-w-0 break-words">{homeName}</span>
+            </div>
+            <span className="text-center font-medium">{match.homeScore ?? "–"}</span>
+            <div className="row-span-2 flex h-full flex-col items-center justify-center border-l border-[#3c4043] pl-2 text-center">
+              <span className={complete ? "" : "text-xs"}>{complete ? "KT" : unplayed ? "Chưa đá" : "Chưa đủ tỉ số"}</span>
+              <span className="text-xs text-[#9aa0a6]">Vòng {match.round}</span>
+            </div>
+            <div className="flex min-w-0 items-center gap-3">
+              <Crest name={awayName} logo={teamById.get(match.awayId)?.logo} size={24} />
+              <span className="min-w-0 break-words">{awayName}</span>
+            </div>
+            <span className="text-center font-medium">{match.awayScore ?? "–"}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -383,6 +503,13 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
               isAdmin={isAdmin}
               home={teamById.get(m.homeId)}
               away={teamById.get(m.awayId)}
+              label={m.knockoutRound
+                ? `Loại trực tiếp - vòng ${m.knockoutRound}`
+                : state.groupStage?.groups.find((group) => group.id === m.groupId)?.name}
+              frozen={!!state.knockout && (
+                !m.knockoutRound ||
+                state.matches.some((other) => (other.knockoutRound ?? 0) > m.knockoutRound!)
+              )}
             />
           ))}
       </ul>
@@ -395,17 +522,22 @@ function MatchRow({
   isAdmin,
   home,
   away,
+  label,
+  frozen = false,
 }: {
   match: Match;
   isAdmin: boolean;
   home?: Team;
   away?: Team;
+  label?: string;
+  frozen?: boolean;
 }) {
   const [h, setH] = useState(match.homeScore?.toString() ?? "");
   const [a, setA] = useState(match.awayScore?.toString() ?? "");
   const played = match.homeScore !== null;
-  const locked = !!match.locked;
-  const valid = /^\d{1,2}$/.test(h) && /^\d{1,2}$/.test(a);
+  const locked = !!match.locked || frozen;
+  const valid = /^\d{1,2}$/.test(h) && /^\d{1,2}$/.test(a) &&
+    (!match.knockoutRound || Number(h) !== Number(a));
 
   const save = () =>
     dispatch({
@@ -420,6 +552,7 @@ function MatchRow({
 
   return (
     <li className="p-4">
+      {label && <div className="mb-3 text-center text-xs text-[#9aa0a6]">{label}</div>}
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center justify-end gap-3 text-right">
           <div className="min-w-0">
@@ -464,7 +597,7 @@ function MatchRow({
 
       <div className="mt-3 flex items-center justify-center gap-3 text-xs">
         <span className={played ? "text-[#81c995]" : "text-[#9aa0a6]"}>
-          {locked ? "🔒 Đã khóa" : played ? "Đã lưu" : "Chưa đá"}
+          {frozen ? "Đã chốt" : locked ? "🔒 Đã khóa" : played ? "Đã lưu" : "Chưa đá"}
         </span>
         {!locked && (
           <button
@@ -475,7 +608,7 @@ function MatchRow({
             {played ? "Cập nhật tỉ số" : "Lưu tỉ số"}
           </button>
         )}
-        {isAdmin && played && (
+        {isAdmin && played && !frozen && (
           <button
             className="rounded-full px-3 py-1 text-[#fdd663] hover:bg-[#fdd663]/10"
             onClick={() =>
@@ -502,6 +635,9 @@ function MatchRow({
           </button>
         )}
       </div>
+      {match.knockoutRound && h && a && Number(h) === Number(a) && (
+        <p className="mt-2 text-center text-xs text-[#f28b82]">Trận loại trực tiếp không được hòa.</p>
+      )}
     </li>
   );
 }
@@ -513,6 +649,16 @@ function AdminPanel() {
   const [doubleRound, setDoubleRound] = useState(false);
   const [title, setTitle] = useState(state.name);
   const [uploadingTeamId, setUploadingTeamId] = useState<string | null>(null);
+  const lastKnockoutRound = Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
+  const knockoutMatches = state.matches.filter((match) => match.knockoutRound === lastKnockoutRound && lastKnockoutRound > 0);
+  const knockoutComplete = knockoutMatches.length > 0 && knockoutMatches.every(
+    (match) => match.homeScore !== null && match.awayScore !== null,
+  );
+  const champion = knockoutComplete && knockoutMatches.length === 1 &&
+    (lastKnockoutRound > 1 || state.knockout?.byes.length === 0)
+    ? state.teams.find((team) => team.id === (knockoutMatches[0].homeScore! > knockoutMatches[0].awayScore!
+      ? knockoutMatches[0].homeId : knockoutMatches[0].awayId))
+    : undefined;
 
   const addTeam = () => {
     if (!name.trim() || !manager.trim()) return;
@@ -529,6 +675,7 @@ function AdminPanel() {
       window.alert("Chọn ảnh PNG, JPEG hoặc WebP.");
       return;
     }
+
     if (file.size > 5 * 1024 * 1024) {
       window.alert("Ảnh phải nhỏ hơn hoặc bằng 5 MB.");
       return;
@@ -583,15 +730,17 @@ function AdminPanel() {
           className={input}
           placeholder="Tên CLB (vd: MU)"
           value={name}
+          disabled={!!state.groupStage}
           onChange={(e) => setName(e.target.value)}
         />
         <input
           className={input}
           placeholder="Người chơi"
           value={manager}
+          disabled={!!state.groupStage}
           onChange={(e) => setManager(e.target.value)}
         />
-        <button className={btn} type="submit">
+        <button className={btn} type="submit" disabled={!!state.groupStage}>
           Thêm đội
         </button>
       </form>
@@ -646,7 +795,8 @@ function AdminPanel() {
             </button>
             <button
               aria-label="Xóa đội"
-              className="text-[#f28b82]"
+              className="text-[#f28b82] disabled:opacity-40"
+              disabled={!!state.groupStage}
               onClick={() => removeTeam(t.id)}
             >
               ✕
@@ -655,6 +805,35 @@ function AdminPanel() {
         ))}
       </ul>
 
+      {state.groupStage ? (
+        <div className="space-y-3 border-t border-[#3c4043] pt-4">
+          <p className="text-sm">Vòng bảng: lấy {state.groupStage.advancePerGroup} đội mỗi bảng
+            {state.groupStage.extraQualifiers > 0 && ` và ${state.groupStage.extraQualifiers} đội cùng hạng kế tiếp có thành tích tốt nhất`}.
+          </p>
+          {state.knockout ? (
+            <>
+              {state.knockout.byes.length > 0 && (
+                <p className="text-sm text-[#9aa0a6]">Miễn vòng đầu: {state.knockout.byes.map((id) => state.teams.find((team) => team.id === id)?.name ?? id).join(", ")}</p>
+              )}
+              {champion ? <p className="font-medium text-[#81c995]">Vô địch: {champion.name}</p> : (
+                <button className={btn} disabled={!knockoutComplete} onClick={() => dispatch({ type: "advanceKnockout" })}>
+                  Tạo vòng loại trực tiếp tiếp theo
+                </button>
+              )}
+            </>
+          ) : (
+            <button className={btn} disabled={state.matches.some((match) => match.homeScore === null || match.awayScore === null)} onClick={() => {
+              if (window.confirm("Chốt đội đi tiếp sẽ khóa kết quả vòng bảng. Tiếp tục?")) dispatch({ type: "startKnockout" });
+            }}>
+              Chốt đội đi tiếp và tạo vòng loại trực tiếp
+            </button>
+          )}
+        </div>
+      ) : state.matches.length === 0 && (
+        <GroupSetup teams={state.teams} />
+      )}
+
+      {!state.groupStage && (
       <div className="flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -679,6 +858,82 @@ function AdminPanel() {
           Tạo lịch xoay tua
         </button>
       </div>
+      )}
     </section>
+  );
+}
+
+function GroupSetup({ teams }: { teams: Team[] }) {
+  const [size, setSize] = useState(4);
+  const [advancePerGroup, setAdvancePerGroup] = useState(2);
+  const [extraQualifiers, setExtraQualifiers] = useState(0);
+  const [doubleRound, setDoubleRound] = useState(false);
+  const [assignments, setAssignments] = useState<Record<string, number>>({});
+  const validSize = Number.isInteger(size) && size >= 2 && teams.length >= size && teams.length % size === 0;
+  const groupCount = validSize ? teams.length / size : 0;
+  const groups = Array.from({ length: groupCount }, (_, index) => ({
+    id: `g${index + 1}`,
+    name: `Bảng ${index + 1}`,
+    teamIds: teams.filter((team, i) => (assignments[team.id] ?? Math.floor(i / size)) === index).map((team) => team.id),
+  }));
+  const stage: GroupStage = { groups, advancePerGroup, extraQualifiers, doubleRound };
+  const validation = validSize ? validateGroupStage(stage, teams) : "Số đội phải chia đều cho các bảng, mỗi bảng ít nhất 2 đội.";
+
+  const shuffle = () => {
+    const shuffled = [...teams];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    setAssignments(Object.fromEntries(shuffled.map((team, i) => [team.id, Math.floor(i / size)])));
+  };
+
+  return (
+    <div className="space-y-4 border-t border-[#3c4043] pt-4">
+      <h2 className="text-lg">Tạo vòng bảng</h2>
+      <p className="text-sm text-[#9aa0a6]">Chia đội vào các bảng bằng nhau; đội cùng hạng kế tiếp được so sánh theo điểm, hiệu số, bàn thắng và tên.</p>
+      <div className="flex flex-wrap gap-3">
+        <label className="text-sm">Đội mỗi bảng
+          <input type="number" min={2} max={64} className={`${input} ml-2 w-20`} value={size} onChange={(event) => {
+            setSize(Number(event.target.value));
+            setAssignments({});
+          }} />
+        </label>
+        <label className="text-sm">Đi tiếp mỗi bảng
+          <input type="number" min={1} max={size} className={`${input} ml-2 w-20`} value={advancePerGroup} onChange={(event) => setAdvancePerGroup(Number(event.target.value))} />
+        </label>
+        <label className="text-sm">Đội cùng hạng kế tiếp tốt nhất
+          <input type="number" min={0} max={groupCount} className={`${input} ml-2 w-20`} value={extraQualifiers} onChange={(event) => setExtraQualifiers(Number(event.target.value))} />
+        </label>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={doubleRound} onChange={(event) => setDoubleRound(event.target.checked)} />
+        Đá lượt đi và về trong bảng
+      </label>
+      {validSize && (
+        <>
+          <button type="button" className={btn} onClick={shuffle}>Chia ngẫu nhiên</button>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {teams.map((team, index) => (
+              <label key={team.id} className="flex items-center justify-between gap-2 text-sm">
+                <span>{team.name}</span>
+                <select
+                  className={`${input} bg-[#292a2d]`}
+                  value={assignments[team.id] ?? Math.floor(index / size)}
+                  onChange={(event) => setAssignments((current) => ({ ...current, [team.id]: Number(event.target.value) }))}
+                >
+                  {groups.map((group, i) => <option key={group.id} value={i}>{group.name}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-[#9aa0a6]">{groups.map((group) => `${group.name}: ${group.teamIds.length}/${size}`).join(" · ")}</p>
+        </>
+      )}
+      {validation && <p className="text-sm text-[#f28b82]">{validation}</p>}
+      <button type="button" className={btn} disabled={!!validation} onClick={() => dispatch({ type: "generateGroups", stage })}>
+        Tạo lịch vòng bảng
+      </button>
+    </div>
   );
 }

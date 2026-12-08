@@ -10,6 +10,38 @@ let cache: TournamentState = EMPTY_STATE;
 let adminPassword = "";
 let timer: ReturnType<typeof setInterval> | undefined;
 
+function apiUrl() {
+  const id = new URLSearchParams(window.location.search).get("id");
+  return id ? `${API}?id=${encodeURIComponent(id)}` : API;
+}
+
+export function currentTournamentId() {
+  return new URLSearchParams(window.location.search).get("id") ?? "default";
+}
+
+export async function listTournaments(): Promise<{ id: string; name: string }[]> {
+  const res = await fetch(`${API}?list=1`, { cache: "no-store" });
+  if (!res.ok) throw new Error("Không tải được danh sách giải");
+  return res.json();
+}
+
+export async function openTournament(id: string) {
+  const url = id === "default" ? API : `${API}?id=${encodeURIComponent(id)}`;
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    const data = await res.json();
+    if (!res.ok) {
+      window.alert(data.error ?? "Không mở được giải");
+      return;
+    }
+    window.history.replaceState(null, "", id === "default" ? "/" : `/?id=${encodeURIComponent(id)}`);
+    set(data);
+    window.dispatchEvent(new Event("tournament-changed"));
+  } catch {
+    window.alert("Không kết nối được máy chủ");
+  }
+}
+
 function set(next: TournamentState) {
   cache = next;
   listeners.forEach((l) => l());
@@ -17,8 +49,12 @@ function set(next: TournamentState) {
 
 async function refresh() {
   try {
-    const res = await fetch(API, { cache: "no-store" });
-    if (res.ok) set(await res.json());
+    const url = apiUrl();
+    const res = await fetch(url, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      if (url === apiUrl()) set(data);
+    }
   } catch {
     // Keep the last known state when offline.
   }
@@ -45,7 +81,7 @@ export function useTournament(): TournamentState {
 }
 
 async function post(body: object) {
-  return fetch(API, {
+  return fetch(apiUrl(), {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -53,6 +89,20 @@ async function post(body: object) {
     },
     body: JSON.stringify(body),
   });
+}
+
+export async function createTournament(name: string) {
+  try {
+    const res = await post({ type: "createTournament", name });
+    const data = await res.json();
+    if (!res.ok) {
+      window.alert(data.error ?? "Không tạo được giải");
+      return;
+    }
+    await openTournament(data.id);
+  } catch {
+    window.alert("Không kết nối được máy chủ");
+  }
 }
 
 export async function login(password: string): Promise<boolean> {
@@ -68,9 +118,11 @@ export function logout() {
 
 export async function dispatch(action: Action) {
   try {
+    const url = apiUrl();
     const res = await post(action);
     const data = await res.json();
-    if (res.ok) set(data);
+    if (res.ok && url === apiUrl()) set(data);
+    else if (res.ok) return;
     else {
       window.alert(data.error ?? "Có lỗi xảy ra");
       refresh();

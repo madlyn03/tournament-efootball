@@ -1,3 +1,5 @@
+import type { GroupStage } from "./group-stage";
+
 export type Team = {
   id: string;
   name: string;
@@ -16,12 +18,16 @@ export type Match = {
   homeScore: number | null;
   awayScore: number | null;
   locked?: boolean;
+  groupId?: string;
+  knockoutRound?: number;
 };
 
 export type TournamentState = {
   name: string;
   teams: Team[];
   matches: Match[];
+  groupStage?: GroupStage;
+  knockout?: { seeds: string[]; byes: string[] };
 };
 
 export type Standing = {
@@ -75,6 +81,16 @@ export function getTeamMatchHistory(matches: Match[], teamId: string): Match[] {
         match.awayScore !== null,
     )
     .sort((a, b) => b.round - a.round);
+}
+
+export function getTeamPendingMatches(matches: Match[], teamId: string): Match[] {
+  return matches
+    .filter(
+      (match) =>
+        (match.homeId === teamId || match.awayId === teamId) &&
+        (match.homeScore === null || match.awayScore === null),
+    )
+    .sort((a, b) => a.round - b.round);
 }
 
 // Circle method: every team plays every other team once; odd counts get a bye.
