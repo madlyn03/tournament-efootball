@@ -3,7 +3,10 @@ export type Team = {
   name: string;
   manager: string;
   done: boolean;
+  logo?: string;
 };
+
+export const MAX_LOGO_DATA_URL_LENGTH = 65536;
 
 export type Match = {
   id: string;
@@ -62,6 +65,17 @@ export const EMPTY_STATE: TournamentState = {
   teams: SEED_TEAMS,
   matches: generateFixtures(SEED_TEAMS, false),
 };
+
+export function getTeamMatchHistory(matches: Match[], teamId: string): Match[] {
+  return matches
+    .filter(
+      (match) =>
+        (match.homeId === teamId || match.awayId === teamId) &&
+        match.homeScore !== null &&
+        match.awayScore !== null,
+    )
+    .sort((a, b) => b.round - a.round);
+}
 
 // Circle method: every team plays every other team once; odd counts get a bye.
 export function generateFixtures(teams: Team[], doubleRound: boolean): Match[] {

@@ -1,5 +1,6 @@
 import {
   generateFixtures,
+  MAX_LOGO_DATA_URL_LENGTH,
   type Match,
   type Team,
   type TournamentState,
@@ -13,6 +14,7 @@ export type Action =
   | { type: "addTeam"; name: string; manager: string }
   | { type: "removeTeam"; id: string }
   | { type: "toggleDone"; id: string }
+  | { type: "setTeamLogo"; id: string; logo: string | null }
   | { type: "generate"; doubleRound: boolean };
 
 const PUBLIC_ACTIONS = new Set<Action["type"]>(["setScore", "clearScore"]);
@@ -93,6 +95,34 @@ export function applyAction(
           t.id === a.id ? { ...t, done: !t.done } : t,
         ),
       };
+    case "setTeamLogo": {
+      if (!state.teams.some((team) => team.id === a.id)) {
+        return "Không tìm thấy đội";
+      }
+      if (a.logo !== null) {
+        if (
+          typeof a.logo !== "string" ||
+          a.logo.length > MAX_LOGO_DATA_URL_LENGTH ||
+          !/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(a.logo)
+        ) {
+          return "Logo không hợp lệ hoặc quá lớn";
+        }
+        const bytes = Buffer.from(a.logo.slice("data:image/webp;base64,".length), "base64");
+        if (
+          bytes.length < 12 ||
+          bytes.toString("ascii", 0, 4) !== "RIFF" ||
+          bytes.toString("ascii", 8, 12) !== "WEBP"
+        ) {
+          return "Logo không hợp lệ hoặc quá lớn";
+        }
+      }
+      return {
+        ...state,
+        teams: state.teams.map((team) =>
+          team.id === a.id ? { ...team, logo: a.logo ?? undefined } : team,
+        ),
+      };
+    }
     case "generate":
       return {
         ...state,
