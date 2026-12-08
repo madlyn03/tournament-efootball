@@ -374,6 +374,16 @@ function Standings() {
       ref={historyDialogRef}
       aria-labelledby="match-history-title"
       onClose={() => setSelectedTeamId(null)}
+      onClick={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (
+          event.target === event.currentTarget &&
+          (event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom)
+        ) {
+          event.currentTarget.close();
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -385,7 +395,10 @@ function Standings() {
       {selectedTeam && (
         <>
           <div className="flex items-center justify-between gap-3">
-            <h2 id="match-history-title" className="text-lg">Lịch sử trận đấu: {selectedTeam.name}</h2>
+            <div>
+              <h2 id="match-history-title" className="text-lg">Lịch sử trận đấu: {selectedTeam.name}</h2>
+              <p className="text-sm text-[#9aa0a6]">{selectedTeam.manager}</p>
+            </div>
             <button
               type="button"
               onClick={() => historyDialogRef.current?.close()}
@@ -420,8 +433,10 @@ function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<
   return (
     <ul className="mt-4 grid grid-cols-1 gap-x-8 border-t border-[#3c4043] sm:grid-cols-2">
       {matches.map((match) => {
-        const homeName = teamById.get(match.homeId)?.name ?? "Đội không xác định";
-        const awayName = teamById.get(match.awayId)?.name ?? "Đội không xác định";
+        const home = teamById.get(match.homeId);
+        const away = teamById.get(match.awayId);
+        const homeName = home?.name ?? "Đội không xác định";
+        const awayName = away?.name ?? "Đội không xác định";
         const complete = match.homeScore !== null && match.awayScore !== null;
         const unplayed = match.homeScore === null && match.awayScore === null;
         return (
@@ -430,8 +445,11 @@ function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<
             className="grid grid-cols-[minmax(0,1fr)_2.5rem_4.5rem] items-center gap-y-3 border-b border-[#3c4043] py-5 text-sm sm:text-base"
           >
             <div className="flex min-w-0 items-center gap-3">
-              <Crest name={homeName} logo={teamById.get(match.homeId)?.logo} size={24} />
-              <span className="min-w-0 break-words">{homeName}</span>
+              <Crest name={homeName} logo={home?.logo} size={24} />
+              <div className="min-w-0 break-words">
+                <div>{homeName}</div>
+                {home && <div className="text-xs text-[#9aa0a6]">{home.manager}</div>}
+              </div>
             </div>
             <span className="text-center font-medium">{match.homeScore ?? "–"}</span>
             <div className="row-span-2 flex h-full flex-col items-center justify-center border-l border-[#3c4043] pl-2 text-center">
@@ -439,8 +457,11 @@ function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<
               <span className="text-xs text-[#9aa0a6]">Vòng {match.round}</span>
             </div>
             <div className="flex min-w-0 items-center gap-3">
-              <Crest name={awayName} logo={teamById.get(match.awayId)?.logo} size={24} />
-              <span className="min-w-0 break-words">{awayName}</span>
+              <Crest name={awayName} logo={away?.logo} size={24} />
+              <div className="min-w-0 break-words">
+                <div>{awayName}</div>
+                {away && <div className="text-xs text-[#9aa0a6]">{away.manager}</div>}
+              </div>
             </div>
             <span className="text-center font-medium">{match.awayScore ?? "–"}</span>
           </li>
