@@ -121,13 +121,18 @@ export async function dispatch(action: Action) {
     const url = apiUrl();
     const res = await post(action);
     const data = await res.json();
-    if (res.ok && url === apiUrl()) set(data);
-    else if (res.ok) return;
-    else {
+    if (res.ok && url === apiUrl()) {
+      set(data);
+      return true;
+    } else if (res.ok) {
+      return false;
+    } else {
       window.alert(data.error ?? "Có lỗi xảy ra");
       refresh();
+      return false;
     }
   } catch {
     window.alert("Không kết nối được máy chủ");
+    return false;
   }
 }

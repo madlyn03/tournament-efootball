@@ -6,7 +6,7 @@ Web hiển thị bảng xếp hạng, lịch thi đấu xoay tua và nhập tỉ
 
 - **Bảng xếp hạng**: điểm, hiệu số, phong độ 5 trận gần nhất; bấm hàng của đội để xem các trận đã có tỉ số và các trận chưa đá.
 - **Lịch thi đấu**: chia theo vòng; ai cũng nhập được tỉ số.
-- **Quản trị** (cần đăng nhập): thêm/xóa đội kèm người chơi, tải hoặc xóa logo đội, đổi tên giải, bật trạng thái Done, tạo lịch xoay tua, khóa/mở khóa tỉ số.
+- **Quản trị** (cần đăng nhập): thêm/xóa đội, sửa tên đội và người chơi, tải hoặc xóa logo đội, đổi tên giải, bật trạng thái Done, tạo lịch xoay tua, khóa/mở khóa tỉ số.
 - **Vòng bảng và loại trực tiếp**: chia bảng thủ công hoặc ngẫu nhiên, chọn số đội đi tiếp mỗi bảng và số đội cùng hạng kế tiếp có thành tích tốt nhất.
 
 ## Tạo giải vòng bảng
@@ -56,5 +56,6 @@ Mở http://localhost:3000. Khi chưa cấu hình Redis, dữ liệu chỉ lưu 
 - Khi deploy lại, dữ liệu được giữ nếu vẫn kết nối cùng cơ sở dữ liệu Redis và giữ nguyên khóa này. Kiểm tra các biến Redis của môi trường Production và sao lưu dữ liệu trước khi triển khai; nếu chưa cấu hình Redis, dữ liệu trong bộ nhớ không được giữ khi deploy hoặc restart.
 - Lần đầu chạy, app dùng danh sách 14 đội mẫu trong `lib/tournament.ts`; dữ liệu được ghi vào Redis khi có thao tác đầu tiên.
 - Với lịch xoay tua, thêm/xóa đội hoặc tạo lại lịch sẽ xóa toàn bộ kết quả hiện có. Sau khi tạo vòng bảng, không thể thêm/xóa đội hoặc thay lịch của giải đó.
+- Sửa tên đội hoặc người chơi không xóa lịch và kết quả, kể cả sau khi tạo vòng bảng. Tên đội được dùng làm tiêu chí cuối khi các đội bằng điểm, hiệu số và bàn thắng, nên đổi tên có thể thay đổi thứ tự xếp hạng.
 - Trong quản trị, chọn **Logo** ở đội để tải ảnh PNG, JPEG hoặc WebP (tối đa 5 MB); ảnh được thu nhỏ và lưu cùng dữ liệu giải. Chỉ tải ảnh bạn có quyền sử dụng.
 - Đội chưa có ảnh dùng huy hiệu SVG theo màu áo, không phải logo chính thức.

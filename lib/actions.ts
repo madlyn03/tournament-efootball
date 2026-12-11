@@ -19,6 +19,7 @@ export type Action =
   | { type: "setLocked"; matchId: string; locked: boolean }
   | { type: "setName"; name: string }
   | { type: "addTeam"; name: string; manager: string }
+  | { type: "editTeam"; id: string; name: string; manager: string }
   | { type: "removeTeam"; id: string }
   | { type: "toggleDone"; id: string }
   | { type: "setTeamLogo"; id: string; logo: string | null }
@@ -102,6 +103,18 @@ export function applyAction(
       };
       // Changing the team list invalidates the schedule.
       return { ...state, teams: [...state.teams, team], matches: [] };
+    }
+    case "editTeam": {
+      if (!state.teams.some((team) => team.id === a.id)) return "Không tìm thấy đội";
+      const name = cleanText(a.name);
+      const manager = cleanText(a.manager);
+      if (!name || !manager) return "Thiếu tên đội hoặc người chơi";
+      return {
+        ...state,
+        teams: state.teams.map((team) =>
+          team.id === a.id ? { ...team, name, manager } : team,
+        ),
+      };
     }
     case "removeTeam":
       if (state.groupStage) return "Không thể đổi đội sau khi đã tạo vòng bảng";

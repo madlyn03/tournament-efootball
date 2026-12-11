@@ -50,7 +50,18 @@ test("new tournaments start empty without changing the existing tournament", asy
   assert.deepEqual(await get(), scored);
   assert.ok((await get("?list=1")).some((tournament) => tournament.id === id));
 
-  await post(`?id=${id}`, { type: "addTeam", name: "Đội mới", manager: "Người chơi" });
-  assert.equal((await get(`?id=${id}`)).teams.length, 1);
+  const added = await post(`?id=${id}`, { type: "addTeam", name: "Đội mới", manager: "Người chơi" });
+  const edit = { type: "editTeam", id: added.teams[0].id, name: "Đội đã sửa", manager: "Người chơi đã sửa" };
+  const unauthorized = await POST(new Request(`${base}?id=${id}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(edit),
+  }));
+  assert.equal(unauthorized.status, 401);
+  await post(`?id=${id}`, edit);
+  const saved = await get(`?id=${id}`);
+  assert.equal(saved.teams.length, 1);
+  assert.equal(saved.teams[0].name, edit.name);
+  assert.equal(saved.teams[0].manager, edit.manager);
   assert.deepEqual(await get(), scored);
 });

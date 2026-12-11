@@ -670,6 +670,8 @@ function AdminPanel() {
   const [doubleRound, setDoubleRound] = useState(false);
   const [title, setTitle] = useState(state.name);
   const [uploadingTeamId, setUploadingTeamId] = useState<string | null>(null);
+  const [editingTeam, setEditingTeam] = useState<{ id: string; name: string; manager: string } | null>(null);
+  const [savingTeam, setSavingTeam] = useState(false);
   const lastKnockoutRound = Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
   const knockoutMatches = state.matches.filter((match) => match.knockoutRound === lastKnockoutRound && lastKnockoutRound > 0);
   const knockoutComplete = knockoutMatches.length > 0 && knockoutMatches.every(
@@ -690,6 +692,18 @@ function AdminPanel() {
 
   const removeTeam = (id: string) => dispatch({ type: "removeTeam", id });
   const toggleDone = (id: string) => dispatch({ type: "toggleDone", id });
+  const saveTeam = async () => {
+    if (!editingTeam || !editingTeam.name.trim() || !editingTeam.manager.trim()) {
+      window.alert("Vui lòng nhập tên đội và tên người chơi.");
+      return;
+    }
+    setSavingTeam(true);
+    try {
+      if (await dispatch({ type: "editTeam", ...editingTeam })) setEditingTeam(null);
+    } finally {
+      setSavingTeam(false);
+    }
+  };
 
   const uploadLogo = async (id: string, file: File) => {
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
@@ -774,35 +788,76 @@ function AdminPanel() {
           >
             <Crest name={t.name} logo={t.logo} size={24} />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{t.name}</div>
-              <div className="truncate text-xs text-[#9aa0a6]">
-                {t.manager}
-              </div>
-              <label className={`rounded-full px-2 py-1 text-xs text-[#8ab4f8] focus-within:outline-2 focus-within:outline-[#8ab4f8] ${uploadingTeamId !== null ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-[#8ab4f8]/10"}`}>
-                {uploadingTeamId === t.id ? "Đang tải..." : "Logo"}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  aria-label={`Tải logo cho ${t.name}`}
-                  className="sr-only"
-                  disabled={uploadingTeamId !== null}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = "";
-                    if (file) void uploadLogo(t.id, file);
-                  }}
-                />
-              </label>
-              {t.logo && (
-                <button
-                  type="button"
-                  aria-label={`Xóa logo của ${t.name}`}
-                  disabled={uploadingTeamId !== null}
-                  className="text-xs text-[#f28b82] disabled:opacity-40"
-                  onClick={() => dispatch({ type: "setTeamLogo", id: t.id, logo: null })}
-                >
-                  Xóa logo
-                </button>
+              {editingTeam?.id === t.id ? (
+                <form className="space-y-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveTeam();
+                }}>
+                  <input
+                    className={`${input} w-full`}
+                    aria-label="Tên đội"
+                    maxLength={50}
+                    required
+                    disabled={savingTeam}
+                    value={editingTeam.name}
+                    onChange={(event) => setEditingTeam({ ...editingTeam, name: event.target.value })}
+                  />
+                  <input
+                    className={`${input} w-full`}
+                    aria-label="Tên người chơi"
+                    maxLength={50}
+                    required
+                    disabled={savingTeam}
+                    value={editingTeam.manager}
+                    onChange={(event) => setEditingTeam({ ...editingTeam, manager: event.target.value })}
+                  />
+                  <div className="flex gap-2">
+                    <button className={btn} type="submit" disabled={savingTeam}>Lưu</button>
+                    <button type="button" className="text-sm text-[#9aa0a6]" disabled={savingTeam} onClick={() => setEditingTeam(null)}>Hủy</button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="truncate text-sm font-medium">{t.name}</div>
+                  <div className="truncate text-xs text-[#9aa0a6]">
+                    {t.manager}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Sửa tên đội và người chơi của ${t.name}`}
+                    disabled={savingTeam}
+                    className="rounded-full px-2 py-1 text-xs text-[#8ab4f8] hover:bg-[#8ab4f8]/10 disabled:opacity-40"
+                    onClick={() => setEditingTeam({ id: t.id, name: t.name, manager: t.manager })}
+                  >
+                    Sửa
+                  </button>
+                  <label className={`rounded-full px-2 py-1 text-xs text-[#8ab4f8] focus-within:outline-2 focus-within:outline-[#8ab4f8] ${uploadingTeamId !== null ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-[#8ab4f8]/10"}`}>
+                    {uploadingTeamId === t.id ? "Đang tải..." : "Logo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      aria-label={`Tải logo cho ${t.name}`}
+                      className="sr-only"
+                      disabled={uploadingTeamId !== null}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void uploadLogo(t.id, file);
+                      }}
+                    />
+                  </label>
+                  {t.logo && (
+                    <button
+                      type="button"
+                      aria-label={`Xóa logo của ${t.name}`}
+                      disabled={uploadingTeamId !== null}
+                      className="text-xs text-[#f28b82] disabled:opacity-40"
+                      onClick={() => dispatch({ type: "setTeamLogo", id: t.id, logo: null })}
+                    >
+                      Xóa logo
+                    </button>
+                  )}
+                </>
               )}
             </div>
             <button
@@ -817,7 +872,7 @@ function AdminPanel() {
             <button
               aria-label="Xóa đội"
               className="text-[#f28b82] disabled:opacity-40"
-              disabled={!!state.groupStage}
+              disabled={!!state.groupStage || savingTeam}
               onClick={() => removeTeam(t.id)}
             >
               ✕
