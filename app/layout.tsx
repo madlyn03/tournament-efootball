@@ -15,6 +15,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Giải đấu bóng đá",
   description: "Bảng xếp hạng và lịch thi đấu",
+  icons: {
+    icon: "/kf-solo-logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

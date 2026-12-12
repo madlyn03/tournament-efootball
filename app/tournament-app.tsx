@@ -161,7 +161,17 @@ export default function TournamentApp() {
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
         <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-normal sm:text-3xl">{state.name}</h1>
+          <div className="flex items-center gap-3">
+            <Image
+              src="/kf-solo-logo.png"
+              alt="KF Solo Football Gaming"
+              width={52}
+              height={52}
+              priority
+              className="h-12 w-12 rounded-xl object-cover shadow-sm"
+            />
+            <h1 className="text-2xl font-normal sm:text-3xl">{state.name}</h1>
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <label htmlFor="theme-select" className="text-sm text-[var(--muted)]">Giao diện:</label>
             <select
