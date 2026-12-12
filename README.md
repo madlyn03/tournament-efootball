@@ -6,6 +6,7 @@ Web hiển thị bảng xếp hạng, lịch thi đấu xoay tua và nhập tỉ
 
 - **Bảng xếp hạng**: điểm, hiệu số, phong độ 5 trận gần nhất; bấm hàng của đội để xem các trận đã có tỉ số và các trận chưa đá.
 - **Lịch thi đấu**: chia theo vòng; ai cũng nhập được tỉ số.
+- **Giao diện**: chọn sáng hoặc tối; lựa chọn được lưu trên trình duyệt.
 - **Quản trị** (cần đăng nhập): thêm/xóa đội, sửa tên đội và người chơi, tải hoặc xóa logo đội, đổi tên giải, bật trạng thái Done, tạo lịch xoay tua, khóa/mở khóa tỉ số.
 - **Vòng bảng và loại trực tiếp**: chia bảng thủ công hoặc ngẫu nhiên, chọn số đội đi tiếp mỗi bảng và số đội cùng hạng kế tiếp có thành tích tốt nhất.
 

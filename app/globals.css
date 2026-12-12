@@ -1,8 +1,35 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+  --background: #202124;
+  --foreground: #e8eaed;
+  --surface: #292a2d;
+  --muted: #9aa0a6;
+  --border: #3c4043;
+  --border-strong: #5f6368;
+  --accent: #8ab4f8;
+  --button-text: #202124;
+  --success: #81c995;
+  --danger: #f28b82;
+  --warning: #fdd663;
+  --row-hover: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f5f7fa;
+  --foreground: #202124;
+  --surface: #ffffff;
+  --muted: #5f6368;
+  --border: #dadce0;
+  --border-strong: #80868b;
+  --accent: #185abc;
+  --button-text: #ffffff;
+  --success: #137333;
+  --danger: #b3261e;
+  --warning: #805500;
+  --row-hover: rgb(0 0 0 / 5%);
 }
 
 @theme inline {
@@ -12,15 +39,23 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+button:not(:disabled),
+select:not(:disabled),
+input:is([type="checkbox"], [type="radio"], [type="file"]):not(:disabled),
+a[href],
+summary,
+label:has(input:is([type="checkbox"], [type="radio"]):not(:disabled)) {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:is([type="checkbox"], [type="radio"], [type="file"]):disabled {
+  cursor: not-allowed;
 }

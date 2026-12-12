@@ -42,7 +42,7 @@ const CLUBS: Record<string, [string, string, string]> = {
   Roma: ["#8e1f2f", "#f0bc42", "ROM"],
 };
 
-function Crest({ name, logo, size = 28 }: { name: string; logo?: string; size?: number }) {
+function Crest({ name, logo, size = 34 }: { name: string; logo?: string; size?: number }) {
   const known = CLUBS[name];
   const hue = [...name].reduce((s, c) => s + c.charCodeAt(0), 0) % 360;
   const [c1, c2, abbr] = known ?? [
@@ -93,10 +93,10 @@ function Crest({ name, logo, size = 28 }: { name: string; logo?: string; size?: 
 }
 
 const btn =
-  "rounded-full bg-[#8ab4f8] px-4 py-2 text-sm font-medium text-[#202124] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40";
+  "rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--button-text)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40";
 const input =
-  "rounded-lg border border-[#5f6368] bg-transparent px-3 py-2 text-sm text-[#e8eaed] placeholder:text-[#9aa0a6] outline-none focus:border-[#8ab4f8]";
-const card = "rounded-2xl border border-[#3c4043] bg-[#292a2d]";
+  "rounded-lg border border-[var(--border-strong)] bg-transparent px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--muted)] outline-none focus:border-[var(--accent)]";
+const card = "rounded-2xl border border-[var(--border)] bg-[var(--surface)]";
 
 export default function TournamentApp() {
   const state = useTournament();
@@ -105,6 +105,19 @@ export default function TournamentApp() {
   const [tournaments, setTournaments] = useState<{ id: string; name: string }[]>([]);
   const [selectedTournament, setSelectedTournament] = useState("default");
   const [listError, setListError] = useState("");
+  const themeSelectRef = useRef<HTMLSelectElement>(null);
+
+  useEffect(() => {
+    try {
+      const savedTheme = localStorage.getItem("tournament-theme");
+      if (savedTheme === "light" || savedTheme === "dark") {
+        document.documentElement.dataset.theme = savedTheme;
+        if (themeSelectRef.current) themeSelectRef.current.value = savedTheme;
+      }
+    } catch (error) {
+      console.warn("Không thể tải giao diện đã lưu.", error);
+    }
+  }, []);
 
   useEffect(() => {
     const updateList = () => {
@@ -145,23 +158,44 @@ export default function TournamentApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#202124] text-[#e8eaed]">
+    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6">
-        <header className="mb-4 flex items-center justify-between gap-3">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-normal sm:text-3xl">{state.name}</h1>
-          <button
-            onClick={toggleAdmin}
-            className="rounded-full border border-[#5f6368] px-3 py-1.5 text-xs text-[#8ab4f8] hover:bg-[#8ab4f8]/10"
-          >
-            {isAdmin ? "Đăng xuất" : "Đăng nhập admin"}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="theme-select" className="text-sm text-[var(--muted)]">Giao diện:</label>
+            <select
+              id="theme-select"
+              ref={themeSelectRef}
+              className={`${input} bg-[var(--surface)]`}
+              defaultValue="dark"
+              onChange={(event) => {
+                const theme = event.target.value;
+                document.documentElement.dataset.theme = theme;
+                try {
+                  localStorage.setItem("tournament-theme", theme);
+                } catch (error) {
+                  console.warn("Không thể lưu lựa chọn giao diện.", error);
+                }
+              }}
+            >
+              <option value="light">Sáng</option>
+              <option value="dark">Tối</option>
+            </select>
+            <button
+              onClick={toggleAdmin}
+              className="rounded-full border border-[var(--border-strong)] px-3 py-1.5 text-xs text-[var(--accent)] hover:bg-[var(--accent)]/10"
+            >
+              {isAdmin ? "Đăng xuất" : "Đăng nhập admin"}
+            </button>
+          </div>
         </header>
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <label htmlFor="tournament-select" className="text-sm text-[#9aa0a6]">Giải đấu:</label>
+          <label htmlFor="tournament-select" className="text-sm text-[var(--muted)]">Giải đấu:</label>
           <select
             id="tournament-select"
-            className={`${input} bg-[#292a2d]`}
+            className={`${input} bg-[var(--surface)]`}
             value={selectedTournament}
             onChange={(event) => void openTournament(event.target.value)}
           >
@@ -172,7 +206,7 @@ export default function TournamentApp() {
               <option key={tournament.id} value={tournament.id}>{tournament.name}</option>
             ))}
           </select>
-          {listError && <span role="alert" className="text-sm text-[#f28b82]">{listError}</span>}
+          {listError && <span role="alert" className="text-sm text-[var(--danger)]">{listError}</span>}
           {isAdmin && (
             <button type="button" className={btn} onClick={() => {
               const name = window.prompt("Tên giải mới (bắt đầu với danh sách đội trống):");
@@ -183,14 +217,14 @@ export default function TournamentApp() {
           )}
         </div>
 
-        <nav className="mb-5 flex gap-6 border-b border-[#3c4043]">
+        <nav className="mb-5 flex gap-6 border-b border-[var(--border)]">
           {tabs.map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTab(id)}
               className={`-mb-px border-b-[3px] pb-3 text-sm font-medium transition ${tab === id
-                  ? "border-[#8ab4f8] text-[#8ab4f8]"
-                  : "border-transparent text-[#9aa0a6] hover:text-[#e8eaed]"
+                  ? "border-[var(--accent)] text-[var(--accent)]"
+                  : "border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
                 }`}
             >
               {label}
@@ -280,7 +314,7 @@ function Standings() {
     });
 
   if (standings.length === 0)
-    return <p className="text-[#9aa0a6]">Chưa có đội nào.</p>;
+    return <p className="text-[var(--muted)]">Chưa có đội nào.</p>;
 
   return (
     <>
@@ -288,8 +322,8 @@ function Standings() {
     <div key={table.name} className={`${card} mb-4 overflow-x-auto`}>
       {table.name && <h2 className="px-4 pt-4 text-lg">{table.name}</h2>}
       <table className="w-full min-w-[640px] text-sm">
-        <thead className="text-xs text-[#9aa0a6]">
-          <tr className="border-b border-[#3c4043] text-center">
+        <thead className="text-xs text-[var(--muted)]">
+          <tr className="border-b border-[var(--border)] text-center">
             <th className="w-10 py-3 pl-4 text-left font-normal">#</th>
             <th className="py-3 text-left font-normal">Đội</th>
             {["Trận", "T", "H", "B", "BT", "BB", "HS", "Điểm", "Phong độ"].map(
@@ -309,18 +343,18 @@ function Standings() {
                 event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
                 setSelectedTeamId(s.team.id);
               }}
-              className="cursor-pointer border-b border-[#3c4043] text-center last:border-0 hover:bg-white/5"
+              className="cursor-pointer border-b border-[var(--border)] text-center last:border-0 hover:bg-[var(--row-hover)]"
             >
               <td className="relative py-3 pl-4 text-left">
                 {(state.groupStage ? directIds.has(s.team.id) || extraIds.has(s.team.id) : i < 4) && (
-                  <span className="absolute left-0 top-2 h-[calc(100%-1rem)] w-1 rounded-r bg-[#8ab4f8]" />
+                  <span className="absolute left-0 top-2 h-[calc(100%-1rem)] w-1 rounded-r bg-[var(--accent)]" />
                 )}
                 {i + 1}
               </td>
               <td className="py-3 text-left">
                 <button
                   type="button"
-                  className="flex items-center gap-3 rounded text-left hover:text-[#8ab4f8] focus-visible:outline-2 focus-visible:outline-[#8ab4f8]"
+                  className="flex items-center gap-3 rounded text-left hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                   aria-haspopup="dialog"
                   aria-controls="match-history"
                   aria-label={`Xem lịch sử trận đấu của ${s.team.name}`}
@@ -328,7 +362,7 @@ function Standings() {
                   <Crest name={s.team.name} logo={s.team.logo} />
                   <div>
                     <div className="font-medium">{s.team.name}</div>
-                    <div className="text-xs text-[#9aa0a6]">
+                    <div className="text-xs text-[var(--muted)]">
                       {s.team.manager}
                     </div>
                   </div>
@@ -349,21 +383,21 @@ function Standings() {
           ))}
         </tbody>
       </table>
-      <div className="flex items-center gap-2 border-t border-[#3c4043] px-4 py-3 text-xs text-[#9aa0a6]">
-        <span className="h-3 w-1 rounded bg-[#8ab4f8]" /> {state.groupStage ? "Vị trí đi tiếp (tạm tính cho đến khi chốt)" : "Top 4"}
+      <div className="flex items-center gap-2 border-t border-[var(--border)] px-4 py-3 text-xs text-[var(--muted)]">
+        <span className="h-3 w-1 rounded bg-[var(--accent)]" /> {state.groupStage ? "Vị trí đi tiếp (tạm tính cho đến khi chốt)" : "Top 4"}
       </div>
     </div>
     ))}
     {state.knockout && (
       <section className={`${card} mb-4 p-4`}>
         <h2 className="text-lg">Đội đi tiếp</h2>
-        {championId && <p className="mt-2 font-medium text-[#81c995]">Vô địch: {teamById.get(championId)?.name ?? "Đội không xác định"}</p>}
-        <p className="mt-1 text-xs text-[#9aa0a6]">Theo thứ tự hạt giống từ thành tích vòng bảng.</p>
+        {championId && <p className="mt-2 font-medium text-[var(--success)]">Vô địch: {teamById.get(championId)?.name ?? "Đội không xác định"}</p>}
+        <p className="mt-1 text-xs text-[var(--muted)]">Theo thứ tự hạt giống từ thành tích vòng bảng.</p>
         <ol className="mt-2 list-inside list-decimal text-sm">
           {state.knockout.seeds.map((id) => (
             <li key={id} className="py-1">
               {teamById.get(id)?.name ?? "Đội không xác định"}
-              {state.knockout?.byes.includes(id) && <span className="ml-2 text-xs text-[#8ab4f8]">Miễn vòng đầu</span>}
+              {state.knockout?.byes.includes(id) && <span className="ml-2 text-xs text-[var(--accent)]">Miễn vòng đầu</span>}
             </li>
           ))}
         </ol>
@@ -390,34 +424,34 @@ function Standings() {
           event.currentTarget.close();
         }
       }}
-      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto rounded-2xl border border-[#3c4043] bg-[#292a2d] p-4 text-[#e8eaed] backdrop:bg-black/70 sm:p-6"
+      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[var(--foreground)] backdrop:bg-black/70 sm:p-6"
     >
       {selectedTeam && (
         <>
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 id="match-history-title" className="text-lg">Lịch sử trận đấu: {selectedTeam.name}</h2>
-              <p className="text-sm text-[#9aa0a6]">{selectedTeam.manager}</p>
+              <p className="text-sm text-[var(--muted)]">{selectedTeam.manager}</p>
             </div>
             <button
               type="button"
               onClick={() => historyDialogRef.current?.close()}
-              className="rounded-full px-3 py-1 text-sm text-[#8ab4f8] hover:bg-[#8ab4f8]/10"
+              className="rounded-full px-3 py-1 text-sm text-[var(--accent)] hover:bg-[var(--accent)]/10"
             >
               Đóng
             </button>
           </div>
-          <p className="mt-1 text-xs text-[#9aa0a6]">Trận đã có tỉ số được sắp xếp theo vòng đấu, vòng mới nhất trước.</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">Trận đã có tỉ số được sắp xếp theo vòng đấu, vòng mới nhất trước.</p>
           {matchHistory.length === 0 ? (
-            <p className="mt-4 text-sm text-[#9aa0a6]">Đội này chưa có trận đấu có tỉ số.</p>
+            <p className="mt-4 text-sm text-[var(--muted)]">Đội này chưa có trận đấu có tỉ số.</p>
           ) : (
             <TeamMatchList matches={matchHistory} teamById={teamById} />
           )}
           <section aria-labelledby="pending-matches-title" className="mt-6">
             <h3 id="pending-matches-title" className="text-base font-medium">Các trận chưa đá</h3>
-            <p className="mt-1 text-xs text-[#9aa0a6]">Sắp xếp theo vòng đấu, vòng gần nhất trước.</p>
+            <p className="mt-1 text-xs text-[var(--muted)]">Sắp xếp theo vòng đấu, vòng gần nhất trước.</p>
             {pendingMatches.length === 0 ? (
-              <p className="mt-4 text-sm text-[#9aa0a6]">Không có trận nào đang chờ.</p>
+              <p className="mt-4 text-sm text-[var(--muted)]">Không có trận nào đang chờ.</p>
             ) : (
               <TeamMatchList matches={pendingMatches} teamById={teamById} />
             )}
@@ -431,7 +465,7 @@ function Standings() {
 
 function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<string, Team> }) {
   return (
-    <ul className="mt-4 grid grid-cols-1 gap-x-8 border-t border-[#3c4043] sm:grid-cols-2">
+    <ul className="mt-4 grid grid-cols-1 gap-x-8 border-t border-[var(--border)] sm:grid-cols-2">
       {matches.map((match) => {
         const home = teamById.get(match.homeId);
         const away = teamById.get(match.awayId);
@@ -442,25 +476,25 @@ function TeamMatchList({ matches, teamById }: { matches: Match[]; teamById: Map<
         return (
           <li
             key={match.id}
-            className="grid grid-cols-[minmax(0,1fr)_2.5rem_4.5rem] items-center gap-y-3 border-b border-[#3c4043] py-5 text-sm sm:text-base"
+            className="grid grid-cols-[minmax(0,1fr)_2.5rem_4.5rem] items-center gap-y-3 border-b border-[var(--border)] py-5 text-sm sm:text-base"
           >
             <div className="flex min-w-0 items-center gap-3">
-              <Crest name={homeName} logo={home?.logo} size={24} />
+              <Crest name={homeName} logo={home?.logo} size={30} />
               <div className="min-w-0 break-words">
                 <div>{homeName}</div>
-                {home && <div className="text-xs text-[#9aa0a6]">{home.manager}</div>}
+                {home && <div className="text-xs text-[var(--muted)]">{home.manager}</div>}
               </div>
             </div>
             <span className="text-center font-medium">{match.homeScore ?? "–"}</span>
-            <div className="row-span-2 flex h-full flex-col items-center justify-center border-l border-[#3c4043] pl-2 text-center">
+            <div className="row-span-2 flex h-full flex-col items-center justify-center border-l border-[var(--border)] pl-2 text-center">
               <span className={complete ? "" : "text-xs"}>{complete ? "KT" : unplayed ? "Chưa đá" : "Chưa đủ tỉ số"}</span>
-              <span className="text-xs text-[#9aa0a6]">Vòng {match.round}</span>
+              <span className="text-xs text-[var(--muted)]">Vòng {match.round}</span>
             </div>
             <div className="flex min-w-0 items-center gap-3">
-              <Crest name={awayName} logo={away?.logo} size={24} />
+              <Crest name={awayName} logo={away?.logo} size={30} />
               <div className="min-w-0 break-words">
                 <div>{awayName}</div>
-                {away && <div className="text-xs text-[#9aa0a6]">{away.manager}</div>}
+                {away && <div className="text-xs text-[var(--muted)]">{away.manager}</div>}
               </div>
             </div>
             <span className="text-center font-medium">{match.awayScore ?? "–"}</span>
@@ -480,12 +514,12 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
 
   if (rounds.length === 0)
     return (
-      <p className="text-[#9aa0a6]">Admin cần tạo lịch thi đấu trước.</p>
+      <p className="text-[var(--muted)]">Admin cần tạo lịch thi đấu trước.</p>
     );
 
   const idx = rounds.indexOf(current);
   const nav =
-    "flex h-9 w-9 items-center justify-center rounded-full border border-[#5f6368] text-[#8ab4f8] hover:bg-[#8ab4f8]/10 disabled:opacity-30";
+    "flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-strong)] text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-30";
 
   return (
     <div className="space-y-4">
@@ -500,7 +534,7 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
         </button>
         <div className="text-center">
           <div className="text-lg">Vòng {current}</div>
-          <div className="text-xs text-[#9aa0a6]">
+          <div className="text-xs text-[var(--muted)]">
             {rounds.length} vòng đấu
           </div>
         </div>
@@ -514,7 +548,7 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
         </button>
       </div>
 
-      <ul className={`${card} divide-y divide-[#3c4043]`}>
+      <ul className={`${card} divide-y divide-[var(--border)]`}>
         {state.matches
           .filter((m) => m.round === current)
           .map((m) => (
@@ -569,20 +603,20 @@ function MatchRow({
     });
 
   const score =
-    "w-10 rounded-md border border-[#5f6368] bg-transparent py-1 text-center text-base font-semibold text-[#e8eaed] outline-none focus:border-[#8ab4f8]";
+    "w-10 rounded-md border border-[var(--border-strong)] bg-transparent py-1 text-center text-base font-semibold text-[var(--foreground)] outline-none focus:border-[var(--accent)]";
 
   return (
     <li className="p-4">
-      {label && <div className="mb-3 text-center text-xs text-[#9aa0a6]">{label}</div>}
+      {label && <div className="mb-3 text-center text-xs text-[var(--muted)]">{label}</div>}
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center justify-end gap-3 text-right">
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{home?.name}</div>
-            <div className="truncate text-xs text-[#9aa0a6]">
+            <div className="truncate text-xs text-[var(--muted)]">
               {home?.manager}
             </div>
           </div>
-          <Crest name={home?.name ?? "?"} logo={home?.logo} size={30} />
+          <Crest name={home?.name ?? "?"} logo={home?.logo} size={36} />
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -594,7 +628,7 @@ function MatchRow({
             value={h}
             onChange={(e) => setH(e.target.value)}
           />
-          <span className="text-[#9aa0a6]">-</span>
+          <span className="text-[var(--muted)]">-</span>
           <input
             aria-label="Tỉ số đội khách"
             className={score}
@@ -606,10 +640,10 @@ function MatchRow({
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <Crest name={away?.name ?? "?"} logo={away?.logo} size={30} />
+          <Crest name={away?.name ?? "?"} logo={away?.logo} size={36} />
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{away?.name}</div>
-            <div className="truncate text-xs text-[#9aa0a6]">
+            <div className="truncate text-xs text-[var(--muted)]">
               {away?.manager}
             </div>
           </div>
@@ -617,12 +651,12 @@ function MatchRow({
       </div>
 
       <div className="mt-3 flex items-center justify-center gap-3 text-xs">
-        <span className={played ? "text-[#81c995]" : "text-[#9aa0a6]"}>
+        <span className={played ? "text-[var(--success)]" : "text-[var(--muted)]"}>
           {frozen ? "Đã chốt" : locked ? "🔒 Đã khóa" : played ? "Đã lưu" : "Chưa đá"}
         </span>
         {!locked && (
           <button
-            className="rounded-full px-3 py-1 text-[#8ab4f8] hover:bg-[#8ab4f8]/10 disabled:opacity-40"
+            className="rounded-full px-3 py-1 text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-40"
             disabled={!valid}
             onClick={save}
           >
@@ -631,7 +665,7 @@ function MatchRow({
         )}
         {isAdmin && played && !frozen && (
           <button
-            className="rounded-full px-3 py-1 text-[#fdd663] hover:bg-[#fdd663]/10"
+            className="rounded-full px-3 py-1 text-[var(--warning)] hover:bg-[var(--warning)]/10"
             onClick={() =>
               dispatch({
                 type: "setLocked",
@@ -645,7 +679,7 @@ function MatchRow({
         )}
         {played && !locked && (
           <button
-            className="rounded-full px-3 py-1 text-[#f28b82] hover:bg-[#f28b82]/10"
+            className="rounded-full px-3 py-1 text-[var(--danger)] hover:bg-[var(--danger)]/10"
             onClick={() => {
               setH("");
               setA("");
@@ -657,7 +691,7 @@ function MatchRow({
         )}
       </div>
       {match.knockoutRound && h && a && Number(h) === Number(a) && (
-        <p className="mt-2 text-center text-xs text-[#f28b82]">Trận loại trực tiếp không được hòa.</p>
+        <p className="mt-2 text-center text-xs text-[var(--danger)]">Trận loại trực tiếp không được hòa.</p>
       )}
     </li>
   );
@@ -745,7 +779,7 @@ function AdminPanel() {
   return (
     <section className={`${card} space-y-5 p-5`}>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="text-sm text-[#9aa0a6]">Tên giải:</label>
+        <label className="text-sm text-[var(--muted)]">Tên giải:</label>
         <input
           className={`${input} w-72`}
           value={title}
@@ -784,9 +818,9 @@ function AdminPanel() {
         {state.teams.map((t) => (
           <li
             key={t.id}
-            className="flex items-center gap-3 rounded-xl border border-[#3c4043] p-2"
+            className="flex items-center gap-3 rounded-xl border border-[var(--border)] p-2"
           >
-            <Crest name={t.name} logo={t.logo} size={24} />
+            <Crest name={t.name} logo={t.logo} size={30} />
             <div className="min-w-0 flex-1">
               {editingTeam?.id === t.id ? (
                 <form className="space-y-2" onSubmit={(event) => {
@@ -813,25 +847,25 @@ function AdminPanel() {
                   />
                   <div className="flex gap-2">
                     <button className={btn} type="submit" disabled={savingTeam}>Lưu</button>
-                    <button type="button" className="text-sm text-[#9aa0a6]" disabled={savingTeam} onClick={() => setEditingTeam(null)}>Hủy</button>
+                    <button type="button" className="text-sm text-[var(--muted)]" disabled={savingTeam} onClick={() => setEditingTeam(null)}>Hủy</button>
                   </div>
                 </form>
               ) : (
                 <>
                   <div className="truncate text-sm font-medium">{t.name}</div>
-                  <div className="truncate text-xs text-[#9aa0a6]">
+                  <div className="truncate text-xs text-[var(--muted)]">
                     {t.manager}
                   </div>
                   <button
                     type="button"
                     aria-label={`Sửa tên đội và người chơi của ${t.name}`}
                     disabled={savingTeam}
-                    className="rounded-full px-2 py-1 text-xs text-[#8ab4f8] hover:bg-[#8ab4f8]/10 disabled:opacity-40"
+                    className="rounded-full px-2 py-1 text-xs text-[var(--accent)] hover:bg-[var(--accent)]/10 disabled:opacity-40"
                     onClick={() => setEditingTeam({ id: t.id, name: t.name, manager: t.manager })}
                   >
                     Sửa
                   </button>
-                  <label className={`rounded-full px-2 py-1 text-xs text-[#8ab4f8] focus-within:outline-2 focus-within:outline-[#8ab4f8] ${uploadingTeamId !== null ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-[#8ab4f8]/10"}`}>
+                  <label className={`rounded-full px-2 py-1 text-xs text-[var(--accent)] focus-within:outline-2 focus-within:outline-[var(--accent)] ${uploadingTeamId !== null ? "cursor-not-allowed opacity-40" : "cursor-pointer hover:bg-[var(--accent)]/10"}`}>
                     {uploadingTeamId === t.id ? "Đang tải..." : "Logo"}
                     <input
                       type="file"
@@ -851,7 +885,7 @@ function AdminPanel() {
                       type="button"
                       aria-label={`Xóa logo của ${t.name}`}
                       disabled={uploadingTeamId !== null}
-                      className="text-xs text-[#f28b82] disabled:opacity-40"
+                      className="text-xs text-[var(--danger)] disabled:opacity-40"
                       onClick={() => dispatch({ type: "setTeamLogo", id: t.id, logo: null })}
                     >
                       Xóa logo
@@ -863,15 +897,15 @@ function AdminPanel() {
             <button
               onClick={() => toggleDone(t.id)}
               className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${t.done
-                  ? "bg-[#81c995]/20 text-[#81c995]"
-                  : "bg-[#3c4043] text-[#9aa0a6]"
+                  ? "bg-[var(--success)]/20 text-[var(--success)]"
+                  : "bg-[var(--border)] text-[var(--muted)]"
                 }`}
             >
               {t.done ? "Done" : "Chưa"}
             </button>
             <button
               aria-label="Xóa đội"
-              className="text-[#f28b82] disabled:opacity-40"
+              className="text-[var(--danger)] disabled:opacity-40"
               disabled={!!state.groupStage || savingTeam}
               onClick={() => removeTeam(t.id)}
             >
@@ -882,16 +916,16 @@ function AdminPanel() {
       </ul>
 
       {state.groupStage ? (
-        <div className="space-y-3 border-t border-[#3c4043] pt-4">
+        <div className="space-y-3 border-t border-[var(--border)] pt-4">
           <p className="text-sm">Vòng bảng: lấy {state.groupStage.advancePerGroup} đội mỗi bảng
             {state.groupStage.extraQualifiers > 0 && ` và ${state.groupStage.extraQualifiers} đội cùng hạng kế tiếp có thành tích tốt nhất`}.
           </p>
           {state.knockout ? (
             <>
               {state.knockout.byes.length > 0 && (
-                <p className="text-sm text-[#9aa0a6]">Miễn vòng đầu: {state.knockout.byes.map((id) => state.teams.find((team) => team.id === id)?.name ?? id).join(", ")}</p>
+                <p className="text-sm text-[var(--muted)]">Miễn vòng đầu: {state.knockout.byes.map((id) => state.teams.find((team) => team.id === id)?.name ?? id).join(", ")}</p>
               )}
-              {champion ? <p className="font-medium text-[#81c995]">Vô địch: {champion.name}</p> : (
+              {champion ? <p className="font-medium text-[var(--success)]">Vô địch: {champion.name}</p> : (
                 <button className={btn} disabled={!knockoutComplete} onClick={() => dispatch({ type: "advanceKnockout" })}>
                   Tạo vòng loại trực tiếp tiếp theo
                 </button>
@@ -965,9 +999,9 @@ function GroupSetup({ teams }: { teams: Team[] }) {
   };
 
   return (
-    <div className="space-y-4 border-t border-[#3c4043] pt-4">
+    <div className="space-y-4 border-t border-[var(--border)] pt-4">
       <h2 className="text-lg">Tạo vòng bảng</h2>
-      <p className="text-sm text-[#9aa0a6]">Chia đội vào các bảng bằng nhau; đội cùng hạng kế tiếp được so sánh theo điểm, hiệu số, bàn thắng và tên.</p>
+      <p className="text-sm text-[var(--muted)]">Chia đội vào các bảng bằng nhau; đội cùng hạng kế tiếp được so sánh theo điểm, hiệu số, bàn thắng và tên.</p>
       <div className="flex flex-wrap gap-3">
         <label className="text-sm">Đội mỗi bảng
           <input type="number" min={2} max={64} className={`${input} ml-2 w-20`} value={size} onChange={(event) => {
@@ -994,7 +1028,7 @@ function GroupSetup({ teams }: { teams: Team[] }) {
               <label key={team.id} className="flex items-center justify-between gap-2 text-sm">
                 <span>{team.name}</span>
                 <select
-                  className={`${input} bg-[#292a2d]`}
+                  className={`${input} bg-[var(--surface)]`}
                   value={assignments[team.id] ?? Math.floor(index / size)}
                   onChange={(event) => setAssignments((current) => ({ ...current, [team.id]: Number(event.target.value) }))}
                 >
@@ -1003,10 +1037,10 @@ function GroupSetup({ teams }: { teams: Team[] }) {
               </label>
             ))}
           </div>
-          <p className="text-xs text-[#9aa0a6]">{groups.map((group) => `${group.name}: ${group.teamIds.length}/${size}`).join(" · ")}</p>
+          <p className="text-xs text-[var(--muted)]">{groups.map((group) => `${group.name}: ${group.teamIds.length}/${size}`).join(" · ")}</p>
         </>
       )}
-      {validation && <p className="text-sm text-[#f28b82]">{validation}</p>}
+      {validation && <p className="text-sm text-[var(--danger)]">{validation}</p>}
       <button type="button" className={btn} disabled={!!validation} onClick={() => dispatch({ type: "generateGroups", stage })}>
         Tạo lịch vòng bảng
       </button>
