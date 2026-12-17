@@ -165,6 +165,24 @@ function unorderedPairKey(match: Match) {
 export function normalizeKnockoutBracket(state: TournamentState): TournamentState {
   if (!state.knockout || state.knockout.currentRound !== undefined) return state;
   const knockoutMatches = state.matches.filter((match) => match.knockoutRound !== undefined);
+  if (knockoutMatches.some((match) => match.bracketPosition !== undefined)) {
+    const rounds = [...new Set(knockoutMatches.map((match) => match.knockoutRound!))]
+      .sort((a, b) => a - b);
+    let currentRound = 0;
+    for (const round of rounds) {
+      const activeMatches = knockoutMatches.filter(
+        (match) => match.knockoutRound === round && !match.bye,
+      );
+      if (
+        activeMatches.length === 0 ||
+        activeMatches.some((match) => match.homeId === "" || match.awayId === "")
+      ) break;
+      currentRound = round;
+    }
+    if (currentRound > 0) {
+      return { ...state, knockout: { ...state.knockout, currentRound } };
+    }
+  }
   const latestRound = Math.max(0, ...knockoutMatches.map((match) => match.knockoutRound ?? 0));
   const firstRoundMatches = knockoutMatches.filter((match) => match.knockoutRound === 1);
   if (firstRoundMatches.length === 0) return state;
