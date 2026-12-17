@@ -103,6 +103,36 @@ export function getCurrentKnockoutRound(state: TournamentState): number {
     Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
 }
 
+export function getKnockoutLinks(
+  previous: Match[],
+  next: Match[],
+): { fromPosition: number; toPosition: number }[] {
+  const winners = previous.map((match) => {
+    if (match.bye) return match.homeId;
+    if (match.homeScore === null || match.awayScore === null || match.homeScore === match.awayScore) {
+      return null;
+    }
+    return match.homeScore > match.awayScore ? match.homeId : match.awayId;
+  });
+
+  return next.flatMap((match, nextIndex) =>
+    ([ [match.homeFromMatchId, match.homeId], [match.awayFromMatchId, match.awayId] ] as const)
+      .flatMap(([sourceId, teamId]) => {
+        const candidates = previous
+          .map((source, index) => ({ source, index }))
+          .filter(({ source, index }) =>
+            sourceId ? source.id === sourceId : !!teamId && winners[index] === teamId
+          );
+        if (candidates.length !== 1) return [];
+        const { source, index } = candidates[0];
+        return [{
+          fromPosition: source.bracketPosition ?? index,
+          toPosition: match.bracketPosition ?? nextIndex,
+        }];
+      }),
+  );
+}
+
 // Circle method: every team plays every other team once; odd counts get a bye.
 export function generateFixtures(teams: Team[], doubleRound: boolean): Match[] {
   const ids: (string | null)[] = teams.map((t) => t.id);

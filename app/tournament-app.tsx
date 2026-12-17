@@ -17,6 +17,7 @@ import { groupStandings, validateGroupStage, type GroupStage } from "@/lib/group
 import {
   computeStandings,
   getCurrentKnockoutRound,
+  getKnockoutLinks,
   getTeamMatchHistory,
   getTeamPendingMatches,
   MAX_LOGO_DATA_URL_LENGTH,
@@ -633,6 +634,11 @@ function KnockoutBracket({
 
   const firstRoundSlots = 2 ** (rounds.length - 1);
   const finalRound = rounds[rounds.length - 1];
+  const matchesByRound = rounds.map((round) =>
+    knockoutMatches
+      .filter((match) => match.knockoutRound === round)
+      .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0)),
+  );
 
   return (
     <section className={`${card} overflow-hidden`}>
@@ -644,18 +650,27 @@ function KnockoutBracket({
       </header>
       <div className="bg-[var(--background)]/40 p-3 sm:p-5">
         <div className="overflow-x-auto pb-3" role="region" aria-label="Nhánh loại trực tiếp, cuộn ngang để xem các vòng" tabIndex={0}>
-          <div className="flex w-max items-stretch gap-3">
+          <div className="flex w-max items-stretch">
             {rounds.map((round, index) => (
-              <BracketRoundColumn
-                key={round}
-                matches={knockoutMatches}
-                teamById={teamById}
-                round={round}
-                roundIndex={index}
-                totalRounds={rounds.length}
-                firstRoundSlots={firstRoundSlots}
-                isFinal={round === finalRound}
-              />
+              <div key={round} className="flex items-stretch">
+                <BracketRoundColumn
+                  matches={matchesByRound[index]}
+                  teamById={teamById}
+                  round={round}
+                  roundIndex={index}
+                  totalRounds={rounds.length}
+                  firstRoundSlots={firstRoundSlots}
+                  isFinal={round === finalRound}
+                />
+                {index < rounds.length - 1 && (
+                  <BracketConnectors
+                    previous={matchesByRound[index]}
+                    next={matchesByRound[index + 1]}
+                    roundIndex={index}
+                    firstRoundSlots={firstRoundSlots}
+                  />
+                )}
+              </div>
             ))}
           </div>
         </div>
@@ -685,9 +700,6 @@ function BracketRoundColumn({
   isFinal: boolean;
 }) {
   const rowSpan = 2 ** roundIndex;
-  const roundMatches = matches
-    .filter((match) => match.knockoutRound === round)
-    .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0));
 
   return (
     <section className="w-52 shrink-0 sm:w-56">
@@ -698,7 +710,7 @@ function BracketRoundColumn({
         className="grid gap-y-2"
         style={{ gridTemplateRows: `repeat(${firstRoundSlots}, 4.75rem)` }}
       >
-        {roundMatches.map((match, index) => {
+        {matches.map((match, index) => {
           const position = match.bracketPosition ?? index;
           return (
             <BracketMatchCard
@@ -709,7 +721,6 @@ function BracketRoundColumn({
                 ? "border-[var(--accent)]/50 bg-[var(--surface)] shadow-lg shadow-[var(--accent)]/5"
                 : "border-[var(--border)] bg-[var(--surface)]"}
               style={{ gridRow: `${position * rowSpan + 1} / span ${rowSpan}` }}
-              connector={!isFinal}
             />
           );
         })}
@@ -718,18 +729,59 @@ function BracketRoundColumn({
   );
 }
 
+function BracketConnectors({
+  previous,
+  next,
+  roundIndex,
+  firstRoundSlots,
+}: {
+  previous: Match[];
+  next: Match[];
+  roundIndex: number;
+  firstRoundSlots: number;
+}) {
+  const links = getKnockoutLinks(previous, next);
+  const height = firstRoundSlots * 5.25 - 0.5;
+  const center = (position: number, span: number) =>
+    position * span * 5.25 + (span * 5.25 - 0.5) / 2;
+  const span = 2 ** roundIndex;
+
+  return (
+    <div className="relative w-8 shrink-0" aria-hidden="true">
+      <svg
+        className="absolute top-11 w-full text-[var(--border-strong)]"
+        style={{ height: `calc(${firstRoundSlots} * 5.25rem - 0.5rem)` }}
+        viewBox={`0 0 2 ${height}`}
+        preserveAspectRatio="none"
+        fill="none"
+        stroke="currentColor"
+      >
+        {links.map(({ fromPosition, toPosition }, index) => {
+          const from = center(fromPosition, span);
+          const to = center(toPosition, span * 2);
+          return (
+            <path
+              key={`${fromPosition}-${toPosition}-${index}`}
+              d={`M 0 ${from} H 1 V ${to} H 2`}
+              vectorEffect="non-scaling-stroke"
+            />
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 function BracketMatchCard({
   match,
   teamById,
   className,
   style,
-  connector,
 }: {
   match: Match;
   teamById: Map<string, Team>;
   className: string;
   style?: CSSProperties;
-  connector?: boolean;
 }) {
   const home = teamById.get(match.homeId);
   const away = teamById.get(match.awayId);
@@ -739,11 +791,7 @@ function BracketMatchCard({
 
   return (
     <li
-      className={`relative flex flex-col justify-center self-center rounded-xl border px-2.5 py-2 shadow-sm ${className} ${
-        connector
-          ? "after:absolute after:-right-3 after:top-1/2 after:h-px after:w-3 after:bg-[var(--border-strong)]"
-          : ""
-      }`}
+      className={`relative flex flex-col justify-center self-center rounded-xl border px-2.5 py-2 shadow-sm ${className}`}
       style={style}
     >
       <BracketTeamRow
