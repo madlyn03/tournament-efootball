@@ -105,6 +105,22 @@ export async function createTournament(name: string) {
   }
 }
 
+export async function deleteTournament(): Promise<boolean> {
+  try {
+    const res = await post({ type: "deleteTournament" });
+    const data = await res.json();
+    if (!res.ok) {
+      window.alert(data.error ?? "Không xóa được giải");
+      return false;
+    }
+    await openTournament("default");
+    return true;
+  } catch {
+    window.alert("Không kết nối được máy chủ");
+    return false;
+  }
+}
+
 export async function login(password: string): Promise<boolean> {
   adminPassword = password;
   const ok = (await post({ type: "login" })).ok;

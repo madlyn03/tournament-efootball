@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
 import { Redis } from "@upstash/redis";
-import { applyAction, isPublicAction, type Action } from "@/lib/actions";
+import { applyAction, isPublicAction, normalizeKnockoutBracket, type Action } from "@/lib/actions";
 import { EMPTY_STATE, type TournamentState } from "@/lib/tournament";
 
 const LEGACY_KEY = "tournament:state";
@@ -22,7 +22,7 @@ function keyFor(id: string) {
 
 async function load(id: string): Promise<TournamentState | null> {
   const state = redis ? await redis.get<TournamentState>(keyFor(id)) : memory.get(id);
-  return state ?? (id === "default" ? EMPTY_STATE : null);
+  return state ? normalizeKnockoutBracket(state) : (id === "default" ? EMPTY_STATE : null);
 }
 
 function tournamentId(req: Request): string | null {
@@ -76,6 +76,15 @@ export async function POST(req: Request) {
 
   const id = tournamentId(req);
   if (!id) return Response.json({ error: "Mã giải không hợp lệ" }, { status: 400 });
+  if (body.type === "deleteTournament") {
+    if (!admin) return Response.json({ error: "Cần quyền admin" }, { status: 401 });
+    if (id === "default") return Response.json({ error: "Không thể xóa giải mặc định" }, { status: 400 });
+    const state = await load(id);
+    if (!state) return Response.json({ error: "Không tìm thấy giải" }, { status: 404 });
+    if (redis) await redis.multi().del(keyFor(id)).srem(INDEX_KEY, id).exec();
+    else memory.delete(id);
+    return Response.json({ ok: true });
+  }
   if (body.type === "createTournament") {
     if (!admin) return Response.json({ error: "Cần quyền admin" }, { status: 401 });
     const name = typeof body.name === "string" ? body.name.trim().slice(0, 50) : "";

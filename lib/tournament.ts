@@ -20,6 +20,10 @@ export type Match = {
   locked?: boolean;
   groupId?: string;
   knockoutRound?: number;
+  bracketPosition?: number;
+  homeFromMatchId?: string;
+  awayFromMatchId?: string;
+  bye?: boolean;
 };
 
 export type TournamentState = {
@@ -27,7 +31,7 @@ export type TournamentState = {
   teams: Team[];
   matches: Match[];
   groupStage?: GroupStage;
-  knockout?: { seeds: string[]; byes: string[] };
+  knockout?: { seeds: string[]; byes: string[]; currentRound?: number };
 };
 
 export type Standing = {
@@ -87,10 +91,16 @@ export function getTeamPendingMatches(matches: Match[], teamId: string): Match[]
   return matches
     .filter(
       (match) =>
+        !match.bye &&
         (match.homeId === teamId || match.awayId === teamId) &&
         (match.homeScore === null || match.awayScore === null),
     )
     .sort((a, b) => a.round - b.round);
+}
+
+export function getCurrentKnockoutRound(state: TournamentState): number {
+  return state.knockout?.currentRound ??
+    Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
 }
 
 // Circle method: every team plays every other team once; odd counts get a bye.

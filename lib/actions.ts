@@ -1,6 +1,7 @@
 import {
   generateFixtures,
   MAX_LOGO_DATA_URL_LENGTH,
+  getCurrentKnockoutRound,
   type Match,
   type Team,
   type TournamentState,
@@ -37,6 +38,216 @@ const isScore = (n: unknown): n is number =>
 const cleanText = (v: unknown) =>
   typeof v === "string" ? v.trim().slice(0, 50) : "";
 
+type BracketNode = { teamId: string } | { matchId: string };
+
+function pairKey(first: string, second: string) {
+  return [first, second].sort().join("\u0000");
+}
+
+function bracketSeedOrder(size: number) {
+  let order = [1, 2];
+  while (order.length < size) {
+    const nextSize = order.length * 2;
+    order = order.flatMap((seed) => [seed, nextSize + 1 - seed]);
+  }
+  return order;
+}
+
+function createContinuationBracket(
+  entrants: BracketNode[],
+  firstKnockoutRound: number,
+  firstRound: number,
+): Match[] {
+  let nodes = bracketSeedOrder(entrants.length).map((seed) => entrants[seed - 1]);
+  const matches: Match[] = [];
+  let knockoutRound = firstKnockoutRound;
+
+  while (nodes.length > 1) {
+    const nextNodes: BracketNode[] = [];
+    for (let position = 0; position < nodes.length / 2; position++) {
+      const home = nodes[position * 2];
+      const away = nodes[position * 2 + 1];
+      const id = `knockout-${knockoutRound}-${position}`;
+      matches.push({
+        id,
+        round: firstRound + knockoutRound - firstKnockoutRound,
+        knockoutRound,
+        bracketPosition: position,
+        homeId: "teamId" in home ? home.teamId : "",
+        awayId: "teamId" in away ? away.teamId : "",
+        homeFromMatchId: "matchId" in home ? home.matchId : undefined,
+        awayFromMatchId: "matchId" in away ? away.matchId : undefined,
+        homeScore: null,
+        awayScore: null,
+      });
+      nextNodes.push({ matchId: id });
+    }
+    nodes = nextNodes;
+    knockoutRound++;
+  }
+
+  return matches;
+}
+
+function createKnockoutBracket(seeds: string[], firstRound: number): {
+  byes: string[];
+  matches: Match[];
+} {
+  const { byes, pairs } = seededKnockoutRound(seeds);
+  const pairOrder = new Map(pairs.map(([home, away], index) => [pairKey(home, away), index]));
+  let size = 2;
+  while (size < seeds.length) size *= 2;
+
+  let nodes: (BracketNode | null)[] = bracketSeedOrder(size).map((seed) =>
+    seeds[seed - 1] ? { teamId: seeds[seed - 1] } : null,
+  );
+  const matches: Match[] = [];
+  let knockoutRound = 1;
+
+  while (nodes.length > 1) {
+    const nextNodes: (BracketNode | null)[] = [];
+    for (let position = 0; position < nodes.length / 2; position++) {
+      const home = nodes[position * 2];
+      const away = nodes[position * 2 + 1];
+      const homeTeam = home && "teamId" in home ? home.teamId : undefined;
+      const awayTeam = away && "teamId" in away ? away.teamId : undefined;
+
+      if (knockoutRound === 1 && (!!homeTeam !== !!awayTeam)) {
+        const teamId = homeTeam ?? awayTeam!;
+        matches.push({
+          id: `knockout-1-bye-${position}`,
+          round: firstRound,
+          knockoutRound,
+          bracketPosition: position,
+          homeId: teamId,
+          awayId: "",
+          homeScore: null,
+          awayScore: null,
+          bye: true,
+        });
+        nextNodes.push({ teamId });
+        continue;
+      }
+
+      if (!home || !away) {
+        nextNodes.push(home ?? away ?? null);
+        continue;
+      }
+
+      const id = knockoutRound === 1
+        ? `knockout-1-${pairOrder.get(pairKey(homeTeam!, awayTeam!))!}`
+        : `knockout-${knockoutRound}-${position}`;
+      matches.push({
+        id,
+        round: firstRound + knockoutRound - 1,
+        knockoutRound,
+        bracketPosition: position,
+        homeId: homeTeam ?? "",
+        awayId: awayTeam ?? "",
+        homeFromMatchId: "matchId" in home ? home.matchId : undefined,
+        awayFromMatchId: "matchId" in away ? away.matchId : undefined,
+        homeScore: null,
+        awayScore: null,
+      });
+      nextNodes.push({ matchId: id });
+    }
+    nodes = nextNodes;
+    knockoutRound++;
+  }
+
+  return { byes, matches };
+}
+
+function unorderedPairKey(match: Match) {
+  return pairKey(match.homeId, match.awayId);
+}
+
+export function normalizeKnockoutBracket(state: TournamentState): TournamentState {
+  if (!state.knockout || state.knockout.currentRound !== undefined) return state;
+  const knockoutMatches = state.matches.filter((match) => match.knockoutRound !== undefined);
+  const latestRound = Math.max(0, ...knockoutMatches.map((match) => match.knockoutRound ?? 0));
+  const firstRoundMatches = knockoutMatches.filter((match) => match.knockoutRound === 1);
+  if (firstRoundMatches.length === 0) return state;
+  const previousByPair = new Map(firstRoundMatches.map((match) => [unorderedPairKey(match), match]));
+  const { byes, matches } = createKnockoutBracket(
+    state.knockout.seeds,
+    Math.min(...firstRoundMatches.map((match) => match.round)),
+  );
+  if (
+    firstRoundMatches.length !==
+    matches.filter((match) => match.knockoutRound === 1 && !match.bye).length
+  ) return state;
+  const firstRoundFixtures = matches.filter((match) => match.knockoutRound === 1).map((match) => {
+    if (match.knockoutRound !== 1 || match.bye) return match;
+    const previous = previousByPair.get(unorderedPairKey(match));
+    if (!previous) return null;
+    return {
+      ...match,
+      homeScore: previous.homeScore,
+      awayScore: previous.awayScore,
+      locked: previous.locked,
+    };
+  });
+  if (firstRoundFixtures.some((match) => match === null)) return state;
+  const validFirstRound = firstRoundFixtures.filter((match): match is Match => match !== null);
+  if (latestRound === 1) {
+    return {
+      ...state,
+      knockout: { ...state.knockout, byes, currentRound: 1 },
+      matches: [
+        ...state.matches.filter((match) => match.knockoutRound === undefined),
+        ...validFirstRound,
+        ...matches.filter((match) => (match.knockoutRound ?? 0) > 1),
+      ],
+    };
+  }
+
+  const seeds = state.knockout.seeds;
+  const seedRank = (id: string) => {
+    const rank = seeds.indexOf(id);
+    return rank < 0 ? seeds.length : rank;
+  };
+  const rankMatch = (match: Match) => Math.min(seedRank(match.homeId), seedRank(match.awayId));
+  const previousRounds = knockoutMatches
+    .filter((match) => (match.knockoutRound ?? 0) > 1)
+    .sort((a, b) =>
+      (a.knockoutRound ?? 0) - (b.knockoutRound ?? 0) ||
+      rankMatch(a) - rankMatch(b),
+    );
+  const positions = new Map<number, number>();
+  const positionedPreviousRounds = previousRounds.map((match) => {
+    const round = match.knockoutRound ?? 0;
+    const position = positions.get(round) ?? 0;
+    positions.set(round, position + 1);
+    return { ...match, bracketPosition: position };
+  });
+  const currentRoundMatches = knockoutMatches.filter((match) => match.knockoutRound === latestRound);
+  if (currentRoundMatches.length > 1 && !Number.isInteger(Math.log2(currentRoundMatches.length))) {
+    return state;
+  }
+  const entrants = [...currentRoundMatches]
+    .sort((a, b) => rankMatch(a) - rankMatch(b))
+    .map((match) => ({ matchId: match.id }));
+  const nextBracket = entrants.length > 1
+    ? createContinuationBracket(
+        entrants,
+        latestRound + 1,
+        Math.max(...state.matches.map((match) => match.round)) + 1,
+      )
+    : [];
+
+  return {
+    ...state,
+    knockout: { ...state.knockout, byes, currentRound: latestRound },
+    matches: [
+      ...state.matches.filter((match) => match.knockoutRound === undefined),
+      ...validFirstRound,
+      ...positionedPreviousRounds,
+      ...nextBracket,
+    ],
+  };
+}
+
 export function isPublicAction(a: Action) {
   return PUBLIC_ACTIONS.has(a.type);
 }
@@ -46,6 +257,7 @@ export function applyAction(
   state: TournamentState,
   a: Action,
 ): TournamentState | string {
+  state = normalizeKnockoutBracket(state);
   const patchMatch = (id: string, fn: (m: Match) => Match | string) => {
     const m = state.matches.find((x) => x.id === id);
     if (!m) return "Không tìm thấy trận đấu";
@@ -58,8 +270,10 @@ export function applyAction(
   };
   const scoreEditable = (m: Match) =>
     !state.knockout ||
-    (m.knockoutRound !== undefined &&
-      !state.matches.some((other) => (other.knockoutRound ?? 0) > m.knockoutRound!));
+    (m.knockoutRound === getCurrentKnockoutRound(state) &&
+      !m.bye &&
+      m.homeId !== "" &&
+      m.awayId !== "");
 
   switch (a.type) {
     case "setScore":
@@ -184,45 +398,73 @@ export function applyAction(
         if (error instanceof Error) return error.message;
         throw error;
       }
-      const { byes, pairs } = seededKnockoutRound(seeds);
-      const round = Math.max(...state.matches.map((match) => match.round)) + 1;
+      const firstRound = Math.max(...state.matches.map((match) => match.round)) + 1;
+      const { byes, matches } = createKnockoutBracket(seeds, firstRound);
       return {
         ...state,
-        knockout: { seeds, byes },
+        knockout: { seeds, byes, currentRound: 1 },
         matches: [
           ...state.matches,
-          ...pairs.map(([homeId, awayId], i) => ({
-            id: `knockout-1-${i}`, round, knockoutRound: 1,
-            homeId, awayId, homeScore: null, awayScore: null,
-          })),
+          ...matches,
         ],
       };
     }
     case "advanceKnockout": {
       if (!state.knockout) return "Chưa bắt đầu vòng loại trực tiếp";
-      const currentRound = Math.max(...state.matches.map((match) => match.knockoutRound ?? 0));
-      const current = state.matches.filter((match) => match.knockoutRound === currentRound);
+      const currentRound = getCurrentKnockoutRound(state);
+      const current = state.matches.filter((match) =>
+        match.knockoutRound === currentRound && !match.bye
+      );
       if (!current.length || current.some((match) =>
         match.homeScore === null || match.awayScore === null || match.homeScore === match.awayScore
       )) return "Cần hoàn thành tất cả trận loại trực tiếp";
-      const winners = current.map((match) =>
+      const winners = new Map(current.map((match) => [
+        match.id,
         match.homeScore! > match.awayScore! ? match.homeId : match.awayId,
-      );
-      if (currentRound === 1) winners.push(...state.knockout.byes);
-      if (winners.length < 2) return "Giải đấu đã hoàn thành";
-      const seeds = state.knockout.seeds.filter((id) => winners.includes(id));
-      const { byes, pairs } = seededKnockoutRound(seeds);
-      if (byes.length) return "Số đội vòng tiếp theo không hợp lệ";
-      const round = Math.max(...state.matches.map((match) => match.round)) + 1;
+      ]));
+      const nextRound = state.matches.filter((match) => match.knockoutRound === currentRound + 1);
+      if (nextRound.length === 0) {
+        if (state.knockout.currentRound !== undefined) return "Giải đấu đã hoàn thành";
+        const winnerIds = [...winners.values()];
+        if (currentRound === 1) winnerIds.push(...state.knockout.byes);
+        if (winnerIds.length < 2) return "Giải đấu đã hoàn thành";
+        const seeds = state.knockout.seeds.filter((id) => winnerIds.includes(id));
+        const { byes, pairs } = seededKnockoutRound(seeds);
+        if (byes.length) return "Số đội vòng tiếp theo không hợp lệ";
+        const round = Math.max(...state.matches.map((match) => match.round)) + 1;
+        return {
+          ...state,
+          matches: [
+            ...state.matches,
+            ...pairs.map(([homeId, awayId], index) => ({
+              id: `knockout-${currentRound + 1}-${index}`,
+              round,
+              knockoutRound: currentRound + 1,
+              homeId,
+              awayId,
+              homeScore: null,
+              awayScore: null,
+            })),
+          ],
+        };
+      }
+      let invalidBracket = false;
+      const matches = state.matches.map((match) => {
+        if (match.knockoutRound !== currentRound + 1) return match;
+        const homeId = match.homeFromMatchId
+          ? winners.get(match.homeFromMatchId)
+          : match.homeId;
+        const awayId = match.awayFromMatchId
+          ? winners.get(match.awayFromMatchId)
+          : match.awayId;
+        if (!homeId || !awayId) invalidBracket = true;
+        return { ...match, homeId: homeId ?? "", awayId: awayId ?? "" };
+      });
+      if (invalidBracket) return "Không thể xác định các đội trong nhánh đấu";
       return {
         ...state,
-        matches: [
-          ...state.matches,
-          ...pairs.map(([homeId, awayId], i) => ({
-            id: `knockout-${currentRound + 1}-${i}`, round, knockoutRound: currentRound + 1,
-            homeId, awayId, homeScore: null, awayScore: null,
-          })),
-        ],
+        knockout: { ...state.knockout, currentRound: currentRound + 1 },
+        matches,
       };
     }
     default:

@@ -5,6 +5,7 @@ import Image from "next/image";
 import {
   createTournament,
   currentTournamentId,
+  deleteTournament,
   dispatch,
   listTournaments,
   login,
@@ -15,6 +16,7 @@ import {
 import { groupStandings, validateGroupStage, type GroupStage } from "@/lib/group-stage";
 import {
   computeStandings,
+  getCurrentKnockoutRound,
   getTeamMatchHistory,
   getTeamPendingMatches,
   MAX_LOGO_DATA_URL_LENGTH,
@@ -218,12 +220,27 @@ export default function TournamentApp() {
           </select>
           {listError && <span role="alert" className="text-sm text-[var(--danger)]">{listError}</span>}
           {isAdmin && (
-            <button type="button" className={btn} onClick={() => {
-              const name = window.prompt("Tên giải mới (bắt đầu với danh sách đội trống):");
-              if (name !== null) void createTournament(name);
-            }}>
-              Tạo giải mới
-            </button>
+            <>
+              <button type="button" className={btn} onClick={() => {
+                const name = window.prompt("Tên giải mới (bắt đầu với danh sách đội trống):");
+                if (name !== null) void createTournament(name);
+              }}>
+                Tạo giải mới
+              </button>
+              {selectedTournament !== "default" && (
+                <button
+                  type="button"
+                  className="rounded-full border border-[var(--danger)] px-4 py-2 text-sm font-medium text-[var(--danger)] transition hover:bg-[var(--danger)]/10"
+                  onClick={() => {
+                    if (window.confirm(`Xóa giải "${state.name}"? Thao tác này không thể hoàn tác.`)) {
+                      void deleteTournament();
+                    }
+                  }}
+                >
+                  Xóa giải
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -519,8 +536,16 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
   const state = useTournament();
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const rounds = [...new Set(state.matches.map((m) => m.round))];
-  const [round, setRound] = useState(1);
-  const current = rounds.includes(round) ? round : (rounds[0] ?? 1);
+  const [round, setRound] = useState<number | null>(null);
+  const currentKnockoutRound = getCurrentKnockoutRound(state);
+  const activeKnockoutFixture = state.matches.find(
+    (match) => match.knockoutRound === currentKnockoutRound,
+  );
+  const defaultRound = state.knockout
+    ? activeKnockoutFixture?.round ?? rounds[0] ?? 1
+    : rounds[0] ?? 1;
+  const requestedRound = round ?? defaultRound;
+  const current = rounds.includes(requestedRound) ? requestedRound : (rounds[0] ?? 1);
 
   if (rounds.length === 0)
     return (
@@ -533,6 +558,9 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
 
   return (
     <div className="space-y-4">
+      {state.knockout && (
+        <KnockoutBracket matches={state.matches} teamById={teamById} />
+      )}
       <div className="flex items-center justify-between">
         <button
           aria-label="Vòng trước"
@@ -573,12 +601,93 @@ function Fixtures({ isAdmin }: { isAdmin: boolean }) {
                 : state.groupStage?.groups.find((group) => group.id === m.groupId)?.name}
               frozen={!!state.knockout && (
                 !m.knockoutRound ||
-                state.matches.some((other) => (other.knockoutRound ?? 0) > m.knockoutRound!)
+                m.knockoutRound !== currentKnockoutRound ||
+                !!m.bye
               )}
             />
           ))}
       </ul>
     </div>
+  );
+}
+
+function knockoutRoundTitle(round: number, totalRounds: number) {
+  const remaining = totalRounds - round;
+  if (remaining === 0) return "Chung kết";
+  if (remaining === 1) return "Bán kết";
+  if (remaining === 2) return "Tứ kết";
+  return `Vòng 1/${2 ** (remaining + 1)}`;
+}
+
+function KnockoutBracket({
+  matches,
+  teamById,
+}: {
+  matches: Match[];
+  teamById: Map<string, Team>;
+}) {
+  const knockoutMatches = matches.filter((match) => match.knockoutRound !== undefined);
+  const rounds = [...new Set(knockoutMatches.map((match) => match.knockoutRound!))]
+    .sort((a, b) => a - b);
+  if (rounds.length === 0) return null;
+
+  const firstRoundSlots = 2 ** (rounds.length - 1);
+
+  return (
+    <section className={`${card} p-4`}>
+      <h2 className="mb-3 text-lg">Nhánh loại trực tiếp</h2>
+      <div className="overflow-x-auto">
+        <div className="flex w-max items-stretch gap-4 pb-2">
+          {rounds.map((round) => {
+            const roundMatches = knockoutMatches
+              .filter((match) => match.knockoutRound === round)
+              .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0));
+            const rowSpan = 2 ** (round - 1);
+            return (
+              <section key={round} className="w-60 shrink-0">
+                <h3 className="mb-2 text-center text-sm font-medium">
+                  {knockoutRoundTitle(round, rounds.length)}
+                </h3>
+                <ol
+                  className="grid gap-y-2"
+                  style={{ gridTemplateRows: `repeat(${firstRoundSlots}, minmax(5rem, auto))` }}
+                >
+                  {roundMatches.map((match, index) => {
+                    const position = match.bracketPosition ?? index;
+                    const home = teamById.get(match.homeId);
+                    const away = teamById.get(match.awayId);
+                    return (
+                      <li
+                        key={match.id}
+                        className={`${card} flex flex-col justify-center px-3 py-2 text-sm`}
+                        style={{
+                          gridRow: `${position * rowSpan + 1} / span ${rowSpan}`,
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate">{home?.name ?? "Chưa xác định"}</span>
+                          <span className="font-semibold">{match.homeScore ?? "–"}</span>
+                        </div>
+                        <div className="my-1 border-t border-[var(--border)]" />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate">
+                            {match.bye ? "Miễn vòng đầu" : away?.name ?? "Chưa xác định"}
+                          </span>
+                          <span className="font-semibold">{match.awayScore ?? "–"}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+      <p className="text-xs text-[var(--muted)]">
+        Các ô “Chưa xác định” sẽ được cập nhật sau khi chốt kết quả vòng trước.
+      </p>
+    </section>
   );
 }
 
@@ -600,8 +709,9 @@ function MatchRow({
   const [h, setH] = useState(match.homeScore?.toString() ?? "");
   const [a, setA] = useState(match.awayScore?.toString() ?? "");
   const played = match.homeScore !== null;
-  const locked = !!match.locked || frozen;
-  const valid = /^\d{1,2}$/.test(h) && /^\d{1,2}$/.test(a) &&
+  const unresolved = !home || !away;
+  const locked = !!match.locked || frozen || unresolved || !!match.bye;
+  const valid = !unresolved && /^\d{1,2}$/.test(h) && /^\d{1,2}$/.test(a) &&
     (!match.knockoutRound || Number(h) !== Number(a));
 
   const save = () =>
@@ -621,12 +731,12 @@ function MatchRow({
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-center justify-end gap-3 text-right">
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{home?.name}</div>
+            <div className="truncate text-sm font-medium">{home?.name ?? "Chưa xác định"}</div>
             <div className="truncate text-xs text-[var(--muted)]">
               {home?.manager}
             </div>
           </div>
-          <Crest name={home?.name ?? "?"} logo={home?.logo} size={36} />
+          {home && <Crest name={home.name} logo={home.logo} size={36} />}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -650,9 +760,9 @@ function MatchRow({
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <Crest name={away?.name ?? "?"} logo={away?.logo} size={36} />
+          {away && <Crest name={away.name} logo={away.logo} size={36} />}
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{away?.name}</div>
+            <div className="truncate text-sm font-medium">{away?.name ?? "Chưa xác định"}</div>
             <div className="truncate text-xs text-[var(--muted)]">
               {away?.manager}
             </div>
@@ -662,7 +772,17 @@ function MatchRow({
 
       <div className="mt-3 flex items-center justify-center gap-3 text-xs">
         <span className={played ? "text-[var(--success)]" : "text-[var(--muted)]"}>
-          {frozen ? "Đã chốt" : locked ? "🔒 Đã khóa" : played ? "Đã lưu" : "Chưa đá"}
+          {match.bye
+            ? "Miễn vòng đầu"
+            : unresolved
+            ? "Chưa xác định"
+            : frozen
+            ? "Đã chốt"
+            : locked
+            ? "🔒 Đã khóa"
+            : played
+            ? "Đã lưu"
+            : "Chưa đá"}
         </span>
         {!locked && (
           <button
@@ -717,12 +837,15 @@ function AdminPanel() {
   const [editingTeam, setEditingTeam] = useState<{ id: string; name: string; manager: string } | null>(null);
   const [savingTeam, setSavingTeam] = useState(false);
   const lastKnockoutRound = Math.max(0, ...state.matches.map((match) => match.knockoutRound ?? 0));
-  const knockoutMatches = state.matches.filter((match) => match.knockoutRound === lastKnockoutRound && lastKnockoutRound > 0);
+  const currentKnockoutRound = getCurrentKnockoutRound(state);
+  const knockoutMatches = state.matches.filter(
+    (match) => match.knockoutRound === currentKnockoutRound && !match.bye,
+  );
   const knockoutComplete = knockoutMatches.length > 0 && knockoutMatches.every(
     (match) => match.homeScore !== null && match.awayScore !== null,
   );
-  const champion = knockoutComplete && knockoutMatches.length === 1 &&
-    (lastKnockoutRound > 1 || state.knockout?.byes.length === 0)
+  const champion = knockoutComplete && currentKnockoutRound === lastKnockoutRound &&
+    knockoutMatches.length === 1
     ? state.teams.find((team) => team.id === (knockoutMatches[0].homeScore! > knockoutMatches[0].awayScore!
       ? knockoutMatches[0].homeId : knockoutMatches[0].awayId))
     : undefined;
@@ -937,7 +1060,7 @@ function AdminPanel() {
               )}
               {champion ? <p className="font-medium text-[var(--success)]">Vô địch: {champion.name}</p> : (
                 <button className={btn} disabled={!knockoutComplete} onClick={() => dispatch({ type: "advanceKnockout" })}>
-                  Tạo vòng loại trực tiếp tiếp theo
+                  Xác định các đội vào vòng tiếp theo
                 </button>
               )}
             </>

@@ -64,4 +64,27 @@ test("new tournaments start empty without changing the existing tournament", asy
   assert.equal(saved.teams[0].name, edit.name);
   assert.equal(saved.teams[0].manager, edit.manager);
   assert.deepEqual(await get(), scored);
+
+  const protectedDefault = await POST(new Request(base, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-admin-password": "test-password" },
+    body: JSON.stringify({ type: "deleteTournament" }),
+  }));
+  assert.equal(protectedDefault.status, 400);
+  assert.deepEqual(await get(), scored);
+
+  const unauthorizedDelete = await POST(new Request(`${base}?id=${id}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "deleteTournament" }),
+  }));
+  assert.equal(unauthorizedDelete.status, 401);
+  assert.ok((await get("?list=1")).some((tournament) => tournament.id === id));
+
+  const deleted = await post(`?id=${id}`, { type: "deleteTournament" });
+  assert.deepEqual(deleted, { ok: true });
+  const missing = await GET(new Request(`${base}?id=${id}`));
+  assert.equal(missing.status, 404);
+  assert.ok(!(await get("?list=1")).some((tournament) => tournament.id === id));
+  assert.deepEqual(await get(), scored);
 });
