@@ -632,8 +632,6 @@ function KnockoutBracket({
   if (rounds.length === 0) return null;
 
   const firstRoundSlots = 2 ** (rounds.length - 1);
-  const sideRows = Math.max(1, firstRoundSlots / 2);
-  const outerRounds = rounds.slice(0, -1);
   const finalRound = rounds[rounds.length - 1];
 
   return (
@@ -645,57 +643,20 @@ function KnockoutBracket({
         </p>
       </header>
       <div className="bg-[var(--background)]/40 p-3 sm:p-5">
-        <div className="overflow-x-auto pb-3">
-          <div className="mx-auto flex w-max items-stretch gap-2 sm:gap-3">
-            <div className="flex items-stretch gap-2 sm:gap-3">
-              {outerRounds.map((round) => (
-                <BracketRoundColumn
-                  key={`left-${round}`}
-                  matches={knockoutMatches}
-                  teamById={teamById}
-                  round={round}
-                  totalRounds={rounds.length}
-                  sideRows={sideRows}
-                  side="left"
-                />
-              ))}
-            </div>
-
-            <section className="w-60 shrink-0">
-              <h3 className="mb-3 flex h-8 items-end justify-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">
-                Chung kết
-              </h3>
-              <ol
-                className="grid"
-                style={{ gridTemplateRows: `repeat(${sideRows}, minmax(4.75rem, auto))` }}
-              >
-                {knockoutMatches
-                  .filter((match) => match.knockoutRound === finalRound)
-                  .map((match) => (
-                    <BracketMatchCard
-                      key={match.id}
-                      match={match}
-                      teamById={teamById}
-                      className="border-[var(--accent)]/50 bg-[var(--surface)] shadow-lg shadow-[var(--accent)]/5"
-                      style={{ gridRow: `1 / span ${sideRows}` }}
-                    />
-                  ))}
-              </ol>
-            </section>
-
-            <div className="flex items-stretch gap-2 sm:gap-3">
-              {[...outerRounds].reverse().map((round) => (
-                <BracketRoundColumn
-                  key={`right-${round}`}
-                  matches={knockoutMatches}
-                  teamById={teamById}
-                  round={round}
-                  totalRounds={rounds.length}
-                  sideRows={sideRows}
-                  side="right"
-                />
-              ))}
-            </div>
+        <div className="overflow-x-auto pb-3" role="region" aria-label="Nhánh loại trực tiếp, cuộn ngang để xem các vòng" tabIndex={0}>
+          <div className="flex w-max items-stretch gap-3">
+            {rounds.map((round, index) => (
+              <BracketRoundColumn
+                key={round}
+                matches={knockoutMatches}
+                teamById={teamById}
+                round={round}
+                roundIndex={index}
+                totalRounds={rounds.length}
+                firstRoundSlots={firstRoundSlots}
+                isFinal={round === finalRound}
+              />
+            ))}
           </div>
         </div>
         <p className="text-center text-xs text-[var(--muted)]">
@@ -710,50 +671,45 @@ function BracketRoundColumn({
   matches,
   teamById,
   round,
+  roundIndex,
   totalRounds,
-  sideRows,
-  side,
+  firstRoundSlots,
+  isFinal,
 }: {
   matches: Match[];
   teamById: Map<string, Team>;
   round: number;
+  roundIndex: number;
   totalRounds: number;
-  sideRows: number;
-  side: "left" | "right";
+  firstRoundSlots: number;
+  isFinal: boolean;
 }) {
-  const rowSpan = 2 ** (round - 1);
-  const positionsInRound = sideRows * 2 / rowSpan;
-  const matchesPerSide = positionsInRound / 2;
+  const rowSpan = 2 ** roundIndex;
   const roundMatches = matches
     .filter((match) => match.knockoutRound === round)
-    .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0))
-    .filter((match, index) => {
-      const position = match.bracketPosition ?? index;
-      return side === "left"
-        ? position < matchesPerSide
-        : position >= matchesPerSide && position < positionsInRound;
-    });
+    .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0));
 
   return (
     <section className="w-52 shrink-0 sm:w-56">
-      <h3 className="mb-3 flex h-8 items-end justify-center text-xs font-semibold text-[var(--muted)]">
+      <h3 className={`mb-3 flex h-8 items-end justify-center text-xs font-semibold ${isFinal ? "uppercase tracking-[0.16em] text-[var(--accent)]" : "text-[var(--muted)]"}`}>
         {knockoutRoundTitle(round, totalRounds)}
       </h3>
       <ol
         className="grid gap-y-2"
-        style={{ gridTemplateRows: `repeat(${sideRows}, minmax(4.75rem, auto))` }}
+        style={{ gridTemplateRows: `repeat(${firstRoundSlots}, 4.75rem)` }}
       >
         {roundMatches.map((match, index) => {
           const position = match.bracketPosition ?? index;
-          const localPosition = side === "left" ? position : position - matchesPerSide;
           return (
             <BracketMatchCard
               key={match.id}
               match={match}
               teamById={teamById}
-              className="border-[var(--border)] bg-[var(--surface)]"
-              style={{ gridRow: `${localPosition * rowSpan + 1} / span ${rowSpan}` }}
-              connector={side}
+              className={isFinal
+                ? "border-[var(--accent)]/50 bg-[var(--surface)] shadow-lg shadow-[var(--accent)]/5"
+                : "border-[var(--border)] bg-[var(--surface)]"}
+              style={{ gridRow: `${position * rowSpan + 1} / span ${rowSpan}` }}
+              connector={!isFinal}
             />
           );
         })}
@@ -773,7 +729,7 @@ function BracketMatchCard({
   teamById: Map<string, Team>;
   className: string;
   style?: CSSProperties;
-  connector?: "left" | "right";
+  connector?: boolean;
 }) {
   const home = teamById.get(match.homeId);
   const away = teamById.get(match.awayId);
@@ -783,11 +739,9 @@ function BracketMatchCard({
 
   return (
     <li
-      className={`relative flex flex-col justify-center rounded-xl border px-2.5 py-2 shadow-sm ${className} ${
-        connector === "left"
+      className={`relative flex flex-col justify-center self-center rounded-xl border px-2.5 py-2 shadow-sm ${className} ${
+        connector
           ? "after:absolute after:-right-3 after:top-1/2 after:h-px after:w-3 after:bg-[var(--border-strong)]"
-          : connector === "right"
-          ? "before:absolute before:-left-3 before:top-1/2 before:h-px before:w-3 before:bg-[var(--border-strong)]"
           : ""
       }`}
       style={style}
