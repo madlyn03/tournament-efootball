@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import {
   createTournament,
@@ -616,7 +616,7 @@ function knockoutRoundTitle(round: number, totalRounds: number) {
   if (remaining === 0) return "Chung kết";
   if (remaining === 1) return "Bán kết";
   if (remaining === 2) return "Tứ kết";
-  return `Vòng 1/${2 ** (remaining + 1)}`;
+  return `Vòng ${2 ** (remaining + 1)} đội`;
 }
 
 function KnockoutBracket({
@@ -632,62 +632,209 @@ function KnockoutBracket({
   if (rounds.length === 0) return null;
 
   const firstRoundSlots = 2 ** (rounds.length - 1);
+  const sideRows = Math.max(1, firstRoundSlots / 2);
+  const outerRounds = rounds.slice(0, -1);
+  const finalRound = rounds[rounds.length - 1];
 
   return (
-    <section className={`${card} p-4`}>
-      <h2 className="mb-3 text-lg">Nhánh loại trực tiếp</h2>
-      <div className="overflow-x-auto">
-        <div className="flex w-max items-stretch gap-4 pb-2">
-          {rounds.map((round) => {
-            const roundMatches = knockoutMatches
-              .filter((match) => match.knockoutRound === round)
-              .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0));
-            const rowSpan = 2 ** (round - 1);
-            return (
-              <section key={round} className="w-60 shrink-0">
-                <h3 className="mb-2 text-center text-sm font-medium">
-                  {knockoutRoundTitle(round, rounds.length)}
-                </h3>
-                <ol
-                  className="grid gap-y-2"
-                  style={{ gridTemplateRows: `repeat(${firstRoundSlots}, minmax(5rem, auto))` }}
-                >
-                  {roundMatches.map((match, index) => {
-                    const position = match.bracketPosition ?? index;
-                    const home = teamById.get(match.homeId);
-                    const away = teamById.get(match.awayId);
-                    return (
-                      <li
-                        key={match.id}
-                        className={`${card} flex flex-col justify-center px-3 py-2 text-sm`}
-                        style={{
-                          gridRow: `${position * rowSpan + 1} / span ${rowSpan}`,
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate">{home?.name ?? "Chưa xác định"}</span>
-                          <span className="font-semibold">{match.homeScore ?? "–"}</span>
-                        </div>
-                        <div className="my-1 border-t border-[var(--border)]" />
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate">
-                            {match.bye ? "Miễn vòng đầu" : away?.name ?? "Chưa xác định"}
-                          </span>
-                          <span className="font-semibold">{match.awayScore ?? "–"}</span>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-            );
-          })}
+    <section className={`${card} overflow-hidden`}>
+      <header className="border-b border-[var(--border)] px-4 py-3">
+        <h2 className="text-lg font-semibold">Nhánh loại trực tiếp</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">
+          Theo thứ tự hạt giống · Đội thắng đi tiếp theo nhánh cố định
+        </p>
+      </header>
+      <div className="bg-[var(--background)]/40 p-3 sm:p-5">
+        <div className="overflow-x-auto pb-3">
+          <div className="mx-auto flex w-max items-stretch gap-2 sm:gap-3">
+            <div className="flex items-stretch gap-2 sm:gap-3">
+              {outerRounds.map((round) => (
+                <BracketRoundColumn
+                  key={`left-${round}`}
+                  matches={knockoutMatches}
+                  teamById={teamById}
+                  round={round}
+                  totalRounds={rounds.length}
+                  sideRows={sideRows}
+                  side="left"
+                />
+              ))}
+            </div>
+
+            <section className="w-60 shrink-0">
+              <h3 className="mb-3 flex h-8 items-end justify-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">
+                Chung kết
+              </h3>
+              <ol
+                className="grid"
+                style={{ gridTemplateRows: `repeat(${sideRows}, minmax(4.75rem, auto))` }}
+              >
+                {knockoutMatches
+                  .filter((match) => match.knockoutRound === finalRound)
+                  .map((match) => (
+                    <BracketMatchCard
+                      key={match.id}
+                      match={match}
+                      teamById={teamById}
+                      className="border-[var(--accent)]/50 bg-[var(--surface)] shadow-lg shadow-[var(--accent)]/5"
+                      style={{ gridRow: `1 / span ${sideRows}` }}
+                    />
+                  ))}
+              </ol>
+            </section>
+
+            <div className="flex items-stretch gap-2 sm:gap-3">
+              {[...outerRounds].reverse().map((round) => (
+                <BracketRoundColumn
+                  key={`right-${round}`}
+                  matches={knockoutMatches}
+                  teamById={teamById}
+                  round={round}
+                  totalRounds={rounds.length}
+                  sideRows={sideRows}
+                  side="right"
+                />
+              ))}
+            </div>
+          </div>
         </div>
+        <p className="text-center text-xs text-[var(--muted)]">
+          Các ô “Chưa xác định” sẽ được cập nhật sau khi chốt kết quả vòng trước.
+        </p>
       </div>
-      <p className="text-xs text-[var(--muted)]">
-        Các ô “Chưa xác định” sẽ được cập nhật sau khi chốt kết quả vòng trước.
-      </p>
     </section>
+  );
+}
+
+function BracketRoundColumn({
+  matches,
+  teamById,
+  round,
+  totalRounds,
+  sideRows,
+  side,
+}: {
+  matches: Match[];
+  teamById: Map<string, Team>;
+  round: number;
+  totalRounds: number;
+  sideRows: number;
+  side: "left" | "right";
+}) {
+  const rowSpan = 2 ** (round - 1);
+  const positionsInRound = sideRows * 2 / rowSpan;
+  const matchesPerSide = positionsInRound / 2;
+  const roundMatches = matches
+    .filter((match) => match.knockoutRound === round)
+    .sort((a, b) => (a.bracketPosition ?? 0) - (b.bracketPosition ?? 0))
+    .filter((match, index) => {
+      const position = match.bracketPosition ?? index;
+      return side === "left"
+        ? position < matchesPerSide
+        : position >= matchesPerSide && position < positionsInRound;
+    });
+
+  return (
+    <section className="w-52 shrink-0 sm:w-56">
+      <h3 className="mb-3 flex h-8 items-end justify-center text-xs font-semibold text-[var(--muted)]">
+        {knockoutRoundTitle(round, totalRounds)}
+      </h3>
+      <ol
+        className="grid gap-y-2"
+        style={{ gridTemplateRows: `repeat(${sideRows}, minmax(4.75rem, auto))` }}
+      >
+        {roundMatches.map((match, index) => {
+          const position = match.bracketPosition ?? index;
+          const localPosition = side === "left" ? position : position - matchesPerSide;
+          return (
+            <BracketMatchCard
+              key={match.id}
+              match={match}
+              teamById={teamById}
+              className="border-[var(--border)] bg-[var(--surface)]"
+              style={{ gridRow: `${localPosition * rowSpan + 1} / span ${rowSpan}` }}
+              connector={side}
+            />
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function BracketMatchCard({
+  match,
+  teamById,
+  className,
+  style,
+  connector,
+}: {
+  match: Match;
+  teamById: Map<string, Team>;
+  className: string;
+  style?: CSSProperties;
+  connector?: "left" | "right";
+}) {
+  const home = teamById.get(match.homeId);
+  const away = teamById.get(match.awayId);
+  const complete = match.homeScore !== null && match.awayScore !== null;
+  const homeWinner = complete && match.homeScore! > match.awayScore!;
+  const awayWinner = complete && match.awayScore! > match.homeScore!;
+
+  return (
+    <li
+      className={`relative flex flex-col justify-center rounded-xl border px-2.5 py-2 shadow-sm ${className} ${
+        connector === "left"
+          ? "after:absolute after:-right-3 after:top-1/2 after:h-px after:w-3 after:bg-[var(--border-strong)]"
+          : connector === "right"
+          ? "before:absolute before:-left-3 before:top-1/2 before:h-px before:w-3 before:bg-[var(--border-strong)]"
+          : ""
+      }`}
+      style={style}
+    >
+      <BracketTeamRow
+        team={home}
+        score={match.homeScore}
+        winner={homeWinner}
+      />
+      <div className="my-1 border-t border-[var(--border)]" />
+      <BracketTeamRow
+        team={away}
+        score={match.awayScore}
+        winner={awayWinner}
+        placeholder={match.bye ? "Miễn vòng đầu" : undefined}
+      />
+    </li>
+  );
+}
+
+function BracketTeamRow({
+  team,
+  score,
+  winner,
+  placeholder,
+}: {
+  team?: Team;
+  score: number | null;
+  winner: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <div className={`flex min-w-0 items-center gap-2 text-xs ${winner ? "font-semibold text-[var(--accent)]" : ""}`}>
+      {team ? (
+        <Crest name={team.name} logo={team.logo} size={24} />
+      ) : (
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-[var(--border-strong)] text-[10px] text-[var(--muted)]">
+          ?
+        </span>
+      )}
+      <span className={`min-w-0 flex-1 truncate ${team ? "" : "text-[var(--muted)]"}`}>
+        {team?.name ?? placeholder ?? "Chưa xác định"}
+      </span>
+      <span className={`min-w-4 text-right tabular-nums ${score === null ? "text-[var(--muted)]" : ""}`}>
+        {score ?? "–"}
+      </span>
+    </div>
   );
 }
 
